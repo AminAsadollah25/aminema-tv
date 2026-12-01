@@ -2,11 +2,12 @@ package com.amin.tvos.data
 
 import com.amin.tvos.data.model.CatalogItem
 import com.amin.tvos.data.model.CatalogSection
-import java.text.Normalizer
 import java.util.Locale
 
 /** Combines independently cached provider rows without guessing transliterations. */
 internal object IranianCatalogMerge {
+    private val explicitYear = Regex("[0-9۰-۹٠-٩]{4}")
+    private val imdbPattern = Regex("tt[0-9]+")
     fun section(primary: CatalogSection?, secondary: CatalogSection?): CatalogSection? {
         val base = primary ?: secondary ?: return null
         return base.copy(
@@ -25,13 +26,11 @@ internal object IranianCatalogMerge {
         )
     }
     private fun titleKey(item: CatalogItem): String {
-        val title = Normalizer.normalize(item.title, Normalizer.Form.NFKC)
-            .lowercase(Locale.ROOT).replace('ي', 'ی').replace('ك', 'ک')
-            .replace(Regex("[^\\p{L}\\p{Nd}]"), "")
         // A title alone can identify different remakes. Without a verified year,
         // leave both cards visible rather than sending the user to the wrong film.
         val rawYear = item.year.trim()
-        if (!rawYear.matches(Regex("[0-9۰-۹٠-٩]{4}"))) return ""
+        if (!rawYear.matches(explicitYear)) return ""
+        val title = CanonicalText.normalizeTitle(item.title)
         val year = CanonicalText.normalizeYear(rawYear)
         return if (title.isBlank()) "" else "${item.kind}:$title:$year"
     }
@@ -43,7 +42,7 @@ internal object IranianCatalogMerge {
         val urls = mutableSetOf<String>()
         fun add(item: CatalogItem, result: MutableList<CatalogItem>) {
             val id = item.imdbId.trim().lowercase(Locale.ROOT)
-                .takeIf { it.matches(Regex("tt[0-9]+")) }?.let { "${item.kind}:$it" }
+                .takeIf { it.matches(imdbPattern) }?.let { "${item.kind}:$it" }
             val name = titleKey(item)
             val pair = IranianVerifiedPairs.key(item)
             val url = ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)

@@ -7,7 +7,7 @@ import java.util.Locale
 
 /**
  * Explicit page pairs checked against the Persian original title on FarsiLand's
- * public detail page and ParsiFlix's own catalogue on 2026-11-01.
+ * public detail page and ParsiFlix's own catalogue on 2026-11-01 and 2026-12-01.
  * This is a partial crosswalk, not a transliteration algorithm or complete archive.
  */
 internal object IranianVerifiedPairs {
@@ -17,7 +17,8 @@ internal object IranianVerifiedPairs {
         "hamkalaam" to "366", "koori" to "359", "jimy-jaam" to "348",
         "befarmaeed-jaam" to "349", "kalagh" to "345", "man-too-man" to "344",
         "bist-o-yek" to "328", "delroba" to "317", "manshoor" to "315",
-        "1001-nights" to "282", "bamdade-khomar" to "265"
+        "1001-nights" to "282", "bamdade-khomar" to "265",
+        "marde-se-hezar-chehre" to "378", "backstream-boyz" to "385"
     )
     private val movies = mapOf(
         "mahoor" to "384", "antik" to "388", "sarriz" to "375",

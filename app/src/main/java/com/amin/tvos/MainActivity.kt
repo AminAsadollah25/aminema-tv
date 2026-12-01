@@ -112,37 +112,57 @@ class MainActivity : ComponentActivity() {
                                 val lifecycleOwner = LocalLifecycleOwner.current
                                 val homeLifecycleState by lifecycleOwner.lifecycle.currentStateFlow
                                     .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
-                                LaunchedEffect(introVisible, homeLifecycleState, fullCatalogReady, configuredServices) {
+                                val startupRefreshing by homeViewModel.refreshingCatalogServices
+                                    .collectAsStateWithLifecycle()
+                                val cachedHomeSections by homeViewModel.catalogSections
+                                    .collectAsStateWithLifecycle()
+                                LaunchedEffect(introVisible, homeLifecycleState, fullCatalogReady,
+                                    configuredServices, startupRefreshing) {
                                     if (introVisible || homeLifecycleState != Lifecycle.State.RESUMED ||
                                         !fullCatalogReady || parsiBootstrapLaunched ||
+                                        startupRefreshing.isNotEmpty() ||
                                         configuredServices.none { it.id == "parsiflix" }) return@LaunchedEffect
                                     val existing = homeViewModel.fullCatalogSections.value.firstOrNull { it.serviceId == "parsiflix" }
                                     if (existing != null && (existing.all.isNotEmpty() || existing.movies.isNotEmpty() || existing.series.isNotEmpty())) return@LaunchedEffect
                                     withFrameNanos { }
                                     delay(CatalogBootstrapPolicy.QUIET_DELAY_MS)
                                     val sync = catalogSync ?: return@LaunchedEffect
-                                    if (lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect
+                                    if (lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED ||
+                                        homeViewModel.refreshingCatalogServices.value.isNotEmpty()) return@LaunchedEffect
                                     parsiBootstrapLaunched = true
                                     sync.refresh("parsiflix", pageLimit = 1)
                                 }
                                 LaunchedEffect(introVisible, homeLifecycleState, fullCatalogReady,
-                                    configuredServices, catalogSnapshot) {
-                                    fun missingIranianCache() = CatalogBootstrapPolicy.needsBootstrap(
-                                        homeViewModel.fullCatalogReady.value, autoCatalogSyncLaunched,
-                                        homeViewModel.services.value.map { it.id }.toSet(),
-                                        homeViewModel.fullCatalogSections.value)
-                                    if (introVisible || homeLifecycleState != Lifecycle.State.RESUMED ||
-                                        !missingIranianCache()) return@LaunchedEffect
-                                    // Render Home first; only the new public provider gets this
-                                    // bounded first-page bootstrap. Existing providers do not scan.
+                                    configuredServices, startupRefreshing, cachedHomeSections.isNotEmpty()) {
+                                    fun nextPublicProvider(): String? {
+                                        val fullReady = homeViewModel.fullCatalogReady.value
+                                        val sections = if (fullReady) homeViewModel.fullCatalogSections.value
+                                            else homeViewModel.catalogSections.value
+                                        return CatalogBootstrapPolicy.startupProvider(
+                                            // The early Home snapshot is fingerprint-validated by
+                                            // CatalogRepository. Results still save under the
+                                            // repository lock after the full archive is loaded.
+                                            cacheReady = fullReady || (introVisible && sections.isNotEmpty()),
+                                            attempted = autoCatalogSyncLaunched,
+                                            introVisible = introVisible,
+                                            serviceIds = homeViewModel.services.value.map { it.id }.toSet(),
+                                            sections = sections
+                                        )
+                                    }
+                                    if (homeLifecycleState != Lifecycle.State.RESUMED ||
+                                        startupRefreshing.isNotEmpty() || nextPublicProvider() == null) return@LaunchedEffect
+                                    // Let the first frame and cache load win; while the intro plays
+                                    // only one inert, public HTML host may do bounded network work.
                                     withFrameNanos { }
                                     delay(CatalogBootstrapPolicy.QUIET_DELAY_MS)
                                     val sync = catalogSync ?: return@LaunchedEffect
                                     if (lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED ||
-                                        !missingIranianCache()) return@LaunchedEffect
+                                        homeViewModel.refreshingCatalogServices.value.isNotEmpty()) return@LaunchedEffect
+                                    val serviceId = nextPublicProvider() ?: return@LaunchedEffect
                                     autoCatalogSyncLaunched = true
-                                    sync.refresh(CatalogBootstrapPolicy.SERVICE_ID,
-                                        pageLimit = CatalogBootstrapPolicy.PAGE_LIMIT)
+                                    StartupDiagnostics.mark("catalog.startup.$serviceId")
+                                    sync.refresh(serviceId, pageLimit = CatalogBootstrapPolicy.PAGE_LIMIT,
+                                        lightweight = true)
                                 }
                                 DisposableEffect(lifecycleOwner) {
                                     val observer = LifecycleEventObserver { _, event ->
@@ -244,10 +264,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-
-                        // General provider scans remain manual: their live WebViews previously
-                        // monopolized the UI thread. Only a missing FarsiLand cache is bootstrapped
-                        // above, after Home draws, using its inert public metadata host.
 
                         // Native data preloads during the intro; rich UI starts after it.
                         if (introVisible) {

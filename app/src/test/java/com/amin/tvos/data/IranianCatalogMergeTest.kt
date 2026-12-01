@@ -38,6 +38,15 @@ class IranianCatalogMergeTest {
         assertEquals(listOf(a), IranianCatalogMerge.latest(emptyList(), listOf(a)))
     }
 
+    @Test fun unrelatedSameTitleWithUnknownYearOrConflictingIdsIsNotHidden() {
+        val p = item("شهر خاموش", "parsiflix", "tt123").copy(year = "2024")
+        val f = item("شهر خاموش", "farsiland", "tt456").copy(year = "2024")
+        assertEquals(2, IranianCatalogMerge.latest(listOf(p), listOf(f)).size)
+        assertEquals(2, IranianCatalogMerge.latest(
+            listOf(p), listOf(f.copy(year = "", imdbId = ""))
+        ).size)
+    }
+
     @Test fun verifiedPersianAndFinglishPagesCollapseToPrimaryInHome() {
         val primary = item("نیم‌رخ", "parsiflix", kind = CatalogKind.SERIES)
             .copy(contentUrl = "https://app.parsiflix.com/medias/series/377")
@@ -60,6 +69,20 @@ class IranianCatalogMergeTest {
         assertEquals(1, result.size)
         assertEquals("parsiflix", result.single().representative.serviceId)
         assertEquals(2, result.single().variants.size)
+    }
+
+    @Test fun latestVerifiedSeriesPairsMatchAcrossDifferentNamingSchemes() {
+        val primary = listOf("مرد ۳هزارچهره" to "378", "BackStream Boys" to "385").map { (title, id) ->
+            item(title, "parsiflix", kind = CatalogKind.SERIES)
+                .copy(contentUrl = "https://app.parsiflix.com/medias/series/$id")
+        }
+        val secondary = listOf("Marde Se Hezar Chehre" to "marde-se-hezar-chehre", "Backstream Boyz" to "backstream-boyz")
+            .map { (title, slug) ->
+                item(title, "farsiland", kind = CatalogKind.SERIES)
+                    .copy(contentUrl = "https://farsiland.com/tvshows/$slug/")
+            }
+        assertEquals(primary, IranianCatalogMerge.latest(primary, secondary))
+        assertEquals(secondary, IranianCatalogMerge.latest(emptyList(), secondary))
     }
 
     @Test fun verifiedPairDoesNotOverrideConflictingPublicIdsInSearch() {

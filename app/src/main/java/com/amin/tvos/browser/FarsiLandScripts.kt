@@ -116,7 +116,8 @@ object FarsiLandScripts {
             }
             if((v.readyState>=2 && (v.currentTime>0 || window.__aminEverPlayed)) || (userPaused && v.paused)){
               window.__aminEverPlayed=window.__aminEverPlayed || v.currentTime>0;
-              return JSON.stringify({state:v.paused?'paused':'playing',paused:v.paused,time:Math.floor(v.currentTime),ready:v.readyState,userPaused:!!window.__aminUserPaused});
+              ${PlaybackFrameSignal.script}
+              return JSON.stringify({state:v.paused?'paused':'playing',paused:v.paused,time:v.currentTime,ready:v.readyState,userPaused:!!window.__aminUserPaused,framePresented:aminemaFramePresented(v)});
             }
             var play=document.querySelector('.jw-icon-playback,.plyr__control[data-plyr="play"],button[aria-label="Play"]');
             if(!userPaused && !window.__aminEverPlayed && v.paused && visible(play) && !window.__aminPlayClicked){window.__aminPlayClicked=true;play.click();}
@@ -156,7 +157,7 @@ object FarsiLandScripts {
         }
     """.trimIndent()
 
-    fun catalog(pageLimit:Int,pageStart:Int=1):String = """
+    fun catalog(pageLimit:Int,pageStart:Int=1,lightweight:Boolean=false):String = """
         (async function(){try{
           $cardParser
           async function pages(first){var output=[],url=location.origin+first+(${pageStart}>1?'page/'+${pageStart}+'/':''),more=false;
@@ -186,10 +187,10 @@ object FarsiLandScripts {
             if(x && !seenTitles[x.contentUrl]){seenTitles[x.contentUrl]=true;availableTitles.push(x);}
           });
           // Keep new entries first and rotate the remaining bounded slots over time.
-          var candidates=availableTitles.slice(0,12), tail=availableTitles.slice(12);
+          var candidates=availableTitles.slice(0,${if (lightweight) 4 else 12}), tail=availableTitles.slice(12);
           var start=tail.length?Math.floor(Date.now()/600000)*12%tail.length:0;
-          for(var j=0;j<Math.min(12,tail.length);j++)candidates.push(tail[(start+j)%tail.length]);
-          var cursor=0, deadline=Date.now()+4000;
+          for(var j=0;j<Math.min(${if (lightweight) 0 else 12},tail.length);j++)candidates.push(tail[(start+j)%tail.length]);
+          var cursor=0, deadline=Date.now()+${if (lightweight) 1200 else 4000};
           async function localize(){
             while(cursor<candidates.length && Date.now()<deadline){
               var item=candidates[cursor++], controller=new AbortController();
@@ -198,6 +199,9 @@ object FarsiLandScripts {
                 var response=await fetch(item.contentUrl,{credentials:'omit',signal:controller.signal});
                 if(!response.ok || new URL(response.url).origin!==location.origin)continue;
                 var doc=new DOMParser().parseFromString(await response.text(),'text/html');
+                var date=doc.querySelector('.data .extra .date[itemprop="dateCreated"]');
+                var year=date && date.textContent.trim().match(/(?:19|20)\d{2}$/);
+                if(year)item.year=year[0];
                 var heading=doc.querySelector(item.kind==='SERIES'?'.data h2':'.data h3');
                 var names=heading?heading.textContent.split('/').map(function(x){return x.trim();}):[];
                 var fa=names.find(function(x){return x.length>=2 && x.length<=100 && /[\u0600-\u06ff]/.test(x) && !/\ufffd/.test(x);});

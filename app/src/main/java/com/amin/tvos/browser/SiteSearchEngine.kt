@@ -320,6 +320,7 @@ class SiteSearchEngine(
               }
               function parse(html) {
                 var doc = new DOMParser().parseFromString(html, 'text/html');
+                if (doc.querySelector('li[data-feed-row]')) return parseClassicMyMoviz(doc, null);
                 return Array.from(
                   doc.querySelectorAll('.mv-results-grid .mv-ritem')
                 ).map(function(row) {
@@ -381,14 +382,16 @@ class SiteSearchEngine(
                   };
                 }).filter(Boolean);
               }
+              ${MyMovizClassicCards.script}
               try {
                 var variants = queryVariants($query);
                 var pages = await Promise.all(variants.map(async function(value) {
                   var response = await fetch(
-                    location.origin + '/_modern/search?q=' + encodeURIComponent(value),
+                    location.origin + '/search?q=' + encodeURIComponent(value),
                     {credentials: 'include'}
                   );
-                  return response.ok ? parse(await response.text()) : [];
+                  return response.ok && new URL(response.url).origin === location.origin
+                    ? parse(await response.text()) : [];
                 }));
                 var seen = {};
                 var items = [];

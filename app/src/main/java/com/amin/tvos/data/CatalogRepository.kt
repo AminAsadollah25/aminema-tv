@@ -60,8 +60,8 @@ class CatalogRepository(private val context: Context) {
         val snapshot = runCatching {
             json.decodeFromString<HomeCatalogSnapshot>(homeFile.readText())
         }.getOrNull()?.takeIf { it.matchesSource(file.length(), file.lastModified()) }
-        // Returning to Home must not temporarily replace already-loaded full rows with
-        // a smaller window. Only a genuinely cold repository needs the fast projection.
+        // A genuinely cold repository can display its small validated Home window
+        // before the full library finishes decoding.
         if (_sections.value.isEmpty() && snapshot != null) {
             _homeSections.value = snapshot.sections
             StartupDiagnostics.mark("catalog.home.cache.ready")
@@ -81,13 +81,13 @@ class CatalogRepository(private val context: Context) {
         } else {
             loadedSourceFingerprint = readFingerprint.takeIf { decoded.isSuccess }
         }
-        // Returning from Search/Browser calls load() again. Do not emit an equal, newly
-        // allocated 2,000-item list: Home's canonical merge would otherwise rebuild every
-        // rail and recompose hundreds of image nodes for no visible change.
+        // Home only consumes the compact window. When the disk snapshot already
+        // matched, StateFlow equality avoids a second full Home merge at startup.
         if (_sections.value != normalized) _sections.value = normalized
-        if (_homeSections.value != normalized) _homeSections.value = normalized
+        val homeProjection = compactHomeSections(normalized)
+        _homeSections.value = homeProjection
         if (snapshot == null || !snapshot.matchesSource(file.length(), file.lastModified())) {
-            persistHomeSnapshot(normalized)
+            persistHomeSnapshot(homeProjection)
         }
 
         _loaded.value = true
@@ -157,7 +157,10 @@ class CatalogRepository(private val context: Context) {
                 if (item.serviceId == "farsiland" && item.sourceTitle.isBlank() &&
                     old != null && old.sourceTitle.isNotBlank() && !old.title.contains('\uFFFD') &&
                     item.title == old.sourceTitle) {
-                    item.copy(title = old.title, sourceTitle = old.sourceTitle)
+                    item.copy(title = old.title, sourceTitle = old.sourceTitle, year = item.year.ifBlank { old.year })
+                } else if (item.serviceId == "farsiland" && item.year.isBlank() && old != null &&
+                    (item.title == old.title || item.title == old.sourceTitle)) {
+                    item.copy(year = old.year)
                 } else item
             })
             val seen = incoming
@@ -240,24 +243,25 @@ class CatalogRepository(private val context: Context) {
 
     private fun persist(list: List<CatalogSection>) {
         val sourceSaved = runCatching { file.writeText(json.encodeToString(list)) }.isSuccess
+        val homeProjection = compactHomeSections(list)
         _sections.value = list
-        _homeSections.value = list
+        _homeSections.value = homeProjection
         if (sourceSaved) {
             loadedSourceFingerprint = sourceFingerprint()
-            persistHomeSnapshot(list)
+            persistHomeSnapshot(homeProjection)
         } else {
             loadedSourceFingerprint = null
         }
     }
 
-    private fun persistHomeSnapshot(list: List<CatalogSection>) {
+    private fun persistHomeSnapshot(homeProjection: List<CatalogSection>) {
         // Best-effort derived cache. A missing/interrupted file simply falls back to the
         // original full cache; source timestamp/length reject stale projections.
         runCatching {
             homeFile.writeText(json.encodeToString(HomeCatalogSnapshot(
                 sourceLength = file.length(),
                 sourceModified = file.lastModified(),
-                sections = compactHomeSections(list)
+                sections = homeProjection
             )))
         }
     }

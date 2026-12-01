@@ -56,11 +56,11 @@ fun FeaturedBannerCard(
     val model = authenticatedPosterModel(
         posterUrl = art,
         pageUrl = item.contentUrl,
-        widthPx = 820,
-        heightPx = 460
+        widthPx = 688,
+        heightPx = 387
     )
     FocusableCard(
-        modifier = Modifier.width(410.dp),
+        modifier = Modifier.width(344.dp),
         shape = RoundedCornerShape(20.dp),
         focusedScale = 1.045f,
         onClick = onClick,

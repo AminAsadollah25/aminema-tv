@@ -84,7 +84,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One random title from the cached rows, for the greeting's "surprise me". */
     fun randomCatalogItem(): CatalogItem? =
-        catalogSections.value.flatMap { it.all }.randomOrNull()
+        fullCatalogSections.value.ifEmpty { catalogSections.value }.flatMap { it.all }.randomOrNull()
 
     /**
      * Enrich only the currently visible Hero title. Results are cached in the same title
@@ -207,7 +207,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 .toList()
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        // The Home rail is hidden. Keep history and its projection available without
+        // rebuilding a second full catalog index on cold start.
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 
     val favorites: StateFlow<List<MovieItem>> = libraryRepo.items
         .combine(servicesRepo.services) { list, configuredServices ->

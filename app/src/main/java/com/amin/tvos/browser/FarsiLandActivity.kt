@@ -73,7 +73,7 @@ class FarsiLandActivity:ComponentActivity() {
         }
         if(inFlight && SystemClock.elapsedRealtime()-inFlightAt>3000L){inFlight=false;asyncGuard.expireInspection()}
         if(!inFlight && !recovering && allowedNavigation(web.url.orEmpty()))inspect()
-        handler.postDelayed(this,if(playing)1500L else 550L)
+        handler.postDelayed(this,if(playing && !loading.isShowing)1500L else 400L)
     } }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -227,7 +227,8 @@ class FarsiLandActivity:ComponentActivity() {
             when(phase){
                 "playing", "paused" -> {
                     playing=true;error.visibility=View.GONE
-                    if(startup.observe(phase,data?.optDouble("time",0.0)?:0.0,SystemClock.elapsedRealtime(),data?.optBoolean("userPaused")==true))loading.hide()
+                    val stable = startup.observe(phase,data?.optDouble("time",0.0)?:0.0,SystemClock.elapsedRealtime(),data?.optBoolean("userPaused")==true)
+                    if(data?.optBoolean("framePresented")==true || stable)loading.hide()
                 }
                 "gate" -> {loading.hide();playing=false;stopped=true;handler.removeCallbacks(tick)
                     android.widget.Toast.makeText(this,"سایت برای دسترسی اقدام تبلیغاتی می‌خواهد؛ پخش بدون تبلیغ تأیید نشد.",android.widget.Toast.LENGTH_LONG).show()}

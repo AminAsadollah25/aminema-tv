@@ -31,4 +31,23 @@ class CatalogBootstrapPolicyTest {
             CatalogSection("farsiland", series = listOf(item.copy(kind = CatalogKind.SERIES))))
             .forEach { assertFalse(needed(sections = listOf(it))) }
     }
+
+    @Test fun introPicksOnlyOneStalePublicProviderAndPrefersOldestCache() {
+        fun section(id: String, time: Long) = CatalogSection(id, syncedAt = time,
+            movies = listOf(CatalogItem("Cached", CatalogKind.MOVIE,
+                "https://example.test/movies/1", serviceId = id)))
+        val now = 4_000_000L
+        val sections = listOf(section("farsiland", 1_000_000), section("mymoviz", 2_000_000))
+        fun pick(intro: Boolean = true, attempted: Boolean = false, ready: Boolean = true,
+                 cache: List<CatalogSection> = sections, ids: Set<String> = iranian) =
+            CatalogBootstrapPolicy.startupProvider(ready, attempted, intro, ids, cache, now)
+        assertEquals("farsiland", pick())
+        assertEquals("mymoviz", pick(cache = listOf(section("farsiland", now), sections[1])))
+        assertNull(pick(cache = listOf(section("farsiland", now), section("mymoviz", now))))
+        assertNull(pick(intro = false))
+        assertNull(pick(attempted = true))
+        assertNull(pick(ready = false))
+        assertNull(pick(ids = setOf("parsiflix", "filmrooz")))
+        assertEquals("farsiland", pick(intro = false, cache = emptyList()))
+    }
 }

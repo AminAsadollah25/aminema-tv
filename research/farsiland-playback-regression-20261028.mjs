@@ -5,7 +5,25 @@ import assert from 'node:assert/strict';
 const source=fs.readFileSync(new URL('../app/src/main/java/com/amin/tvos/browser/FarsiLandScripts.kt',import.meta.url),'utf8');
 const entry=source.match(/val entryQualityNodes = """([\s\S]*?)"""/)[1];
 const filter=source.match(/val adRequestFilter = """([\s\S]*?)"""\.trimIndent/)[1];
-const playback=source.match(/val playback = """([\s\S]*?)"""\.trimIndent/)[1].replace('$entryQualityNodes',entry).replace('$adRequestFilter',filter);
+const frameSource=fs.readFileSync(new URL('../app/src/main/java/com/amin/tvos/browser/PlaybackFrameSignal.kt',import.meta.url),'utf8');
+const frame=frameSource.match(/val script = """([\s\S]*?)"""\.trimIndent/)[1];
+const playback=source.match(/val playback = """([\s\S]*?)"""\.trimIndent/)[1].replace('$entryQualityNodes',entry).replace('$adRequestFilter',filter).replace('$'+'{PlaybackFrameSignal.script}',frame);
+const presented=vm.runInNewContext(frame+'\naminemaFramePresented;');
+let render, empty, requests=0;
+const rendering={readyState:2,paused:false,addEventListener(_,fn){empty=fn;},
+ requestVideoFrameCallback(fn){requests++;render=fn;}};
+assert.equal(presented(rendering),false);
+assert.equal(presented(rendering),false);
+assert.equal(requests,1);
+render();
+assert.equal(presented(rendering),true);
+rendering.seeking=true;assert.equal(presented(rendering),false);
+rendering.seeking=false;empty();assert.equal(presented(rendering),false);
+const fallback={readyState:2,paused:false,getVideoPlaybackQuality:()=>({totalVideoFrames:5,droppedVideoFrames:5})};
+assert.equal(presented(fallback),false);
+fallback.getVideoPlaybackQuality=()=>({totalVideoFrames:6,droppedVideoFrames:5});
+assert.equal(presented(fallback),true);
+console.log('PASS first-frame callback and quality fallback reject unpresented, seeking and replaced video');
 function fixture({host='farsiland.buzz',path='/',text='',choices=[],video=null,quality=[],start=null,go=null}={}) {
  const body={innerText:text,appendChild(box){box.parentElement=body;if(video)video.paused=true;}};
  const ctx=vm.createContext({window:{},location:{hostname:host,pathname:path,search:'?public'},Date,JSON,

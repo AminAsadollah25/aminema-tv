@@ -99,7 +99,6 @@ fun HomeScreen(
         .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
     val services by viewModel.services.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
-    val recents by viewModel.recentlyOpened.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val mySeries by viewModel.mySeries.collectAsStateWithLifecycle()
     val catalogSections by viewModel.catalogSections.collectAsStateWithLifecycle()
@@ -119,30 +118,33 @@ fun HomeScreen(
                 it.id == HomeViewModel.MYMOVIZ_SERVICE_ID
         }.sortedBy { if (it.id == "parsiflix") 0 else 1 }
     }
-    val catalogIndex by androidx.compose.runtime.produceState(
-        initialValue = emptyList<CatalogItem>() to emptyMap<String, CatalogItem>(),
+    val catalogByUrl by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<String, CatalogItem>(),
         key1 = catalogSections
     ) {
         StartupDiagnostics.mark("catalog.index.start")
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val merged = catalogSections
-                .flatMap { it.all + it.movies + it.series + it.popularSeries + it.featured }
-                .groupBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
-                .values
-                .map { variants -> variants.reduce(::mergeCatalogVariants) }
-            merged to merged.associateBy {
-                ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)
+            val byUrl = LinkedHashMap<String, CatalogItem>()
+            for (section in catalogSections) {
+                for (items in listOf(section.all, section.movies, section.series, section.popularSeries, section.featured)) {
+                    for (item in items) {
+                        val key = ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
+                        byUrl[key] = byUrl[key]?.let { mergeCatalogVariants(it, item) } ?: item
+                    }
+                }
             }
+            byUrl
         }
         StartupDiagnostics.mark("catalog.index.end")
     }
-    val catalogItems = catalogIndex.first
-    val catalogByUrl = catalogIndex.second
-    val iranianSection = remember(catalogSections) {
-        com.amin.tvos.data.IranianCatalogMerge.section(
-            catalogSections.firstOrNull { it.serviceId == "parsiflix" },
-            catalogSections.firstOrNull { it.serviceId == HomeViewModel.IRANIAN_SERVICE_ID }
-        )
+    val parsiSection = catalogSections.firstOrNull { it.serviceId == "parsiflix" }
+    val farsiLandSection = catalogSections.firstOrNull { it.serviceId == HomeViewModel.IRANIAN_SERVICE_ID }
+    val iranianSection by androidx.compose.runtime.produceState<CatalogSection?>(
+        initialValue = null, key1 = parsiSection, key2 = farsiLandSection
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.amin.tvos.data.IranianCatalogMerge.section(parsiSection, farsiLandSection)
+        }
     }
     val filmRoozSection = catalogSections.firstOrNull {
         it.serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID
@@ -186,18 +188,21 @@ fun HomeScreen(
     val internationalCanonicalAll = internationalCanonical.first
     val internationalCanonicalMovies = internationalCanonical.second
     val internationalCanonicalSeries = internationalCanonical.third
-    val canonicalMediaByUrl = remember(internationalCanonical) {
-        (internationalCanonicalAll + internationalCanonicalMovies + internationalCanonicalSeries)
-            .flatMap { media ->
-                media.variants.map { variant ->
-                    ContentMetadataPolicy.canonicalContentUrl(variant.item.contentUrl) to media
-                } + (
-                    ContentMetadataPolicy.canonicalContentUrl(
-                        media.representative.contentUrl
-                    ) to media
-                    )
+    val canonicalMediaByUrl by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<String, CanonicalMedia>(), key1 = internationalCanonical
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildMap {
+                for (row in listOf(internationalCanonicalAll, internationalCanonicalMovies, internationalCanonicalSeries)) {
+                    for (media in row) {
+                        for (variant in media.variants) {
+                            put(ContentMetadataPolicy.canonicalContentUrl(variant.item.contentUrl), media)
+                        }
+                        put(ContentMetadataPolicy.canonicalContentUrl(media.representative.contentUrl), media)
+                    }
+                }
             }
-            .toMap()
+        }
     }
 
     val internationalSection = remember(
@@ -240,14 +245,16 @@ fun HomeScreen(
         international: Boolean
     ): List<CatalogItem> {
         if (!international) {
-            val current = com.amin.tvos.data.IranianCatalogMerge.section(
-                sections.firstOrNull { it.serviceId == "parsiflix" },
-                sections.firstOrNull { it.serviceId == HomeViewModel.IRANIAN_SERVICE_ID }
-            )
-            return when (kind) {
-                CatalogKind.MOVIE -> current?.movies.orEmpty()
-                CatalogKind.SERIES -> current?.series.orEmpty()
+            fun items(id: String): List<CatalogItem> {
+                val section = sections.firstOrNull { it.serviceId == id }
+                return when (kind) {
+                    CatalogKind.MOVIE -> section?.movies.orEmpty()
+                    CatalogKind.SERIES -> section?.series.orEmpty()
+                }
             }
+            return com.amin.tvos.data.IranianCatalogMerge.latest(
+                items("parsiflix"), items(HomeViewModel.IRANIAN_SERVICE_ID)
+            )
         }
 
         val filmRooz = sections.firstOrNull {
@@ -514,7 +521,7 @@ fun HomeScreen(
         iranianSection,
         internationalSection,
         services,
-        catalogItems,
+        catalogByUrl,
         titleMetadata
     ) {
         buildList {
@@ -529,9 +536,7 @@ fun HomeScreen(
                 )
             }
             mySeries.firstOrNull()?.let { session ->
-                val release = catalogItems.firstOrNull {
-                    it.contentUrl.trimEnd('/') == session.contentUrl.trimEnd('/')
-                }
+                val release = catalogByUrl[ContentMetadataPolicy.canonicalContentUrl(session.contentUrl)]
                 add(
                     HomeHeroSlide(
                         id = "series:${session.contentUrl}",
@@ -594,12 +599,13 @@ fun HomeScreen(
         }.take(5)
     }
 
-    val fallbackBackdrop = remember(heroSlides, continueWatching, recents) {
-        heroSlides.firstOrNull()?.item?.let {
+    val fallbackBackdrop = remember(heroSlides, iranianSection, internationalSection) {
+        (iranianSection?.featured?.firstOrNull()
+            ?: internationalSection?.featured?.firstOrNull())?.let {
+            it.backdropUrl.ifBlank { it.posterUrl } to it.contentUrl
+        } ?: heroSlides.firstOrNull()?.item?.let {
             it.backdropUrl.ifBlank { it.posterUrl } to it.contentUrl
         }
-            ?: continueWatching.firstOrNull()?.let { it.posterUrl to it.contentUrl }
-            ?: recents.firstOrNull()?.let { it.posterUrl to it.url }
             ?: ("" to "")
     }
     var requestedBackdrop by remember { mutableStateOf(fallbackBackdrop) }
@@ -616,10 +622,8 @@ fun HomeScreen(
         if (posterUrl.isNotBlank()) requestedBackdrop = posterUrl to pageUrl
     }
 
-    // The hero rotates on its own every few seconds. Once the user starts browsing a rail
-    // below it, that rotation must stop stealing the backdrop out from under their focus;
-    // the hero takes it back only when one of its own controls is focused again.
-    var heroOwnsBackdrop by remember { mutableStateOf(true) }
+    // The lower hero only takes over the backdrop while the user is browsing it.
+    var heroOwnsBackdrop by remember { mutableStateOf(false) }
     fun previewFromRail(posterUrl: String, pageUrl: String) {
         heroOwnsBackdrop = false
         previewBackdrop(posterUrl, pageUrl)
@@ -652,8 +656,33 @@ fun HomeScreen(
 
     val scrollState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    // Where the Continue Watching row starts, so the greeting can jump to it.
-    val continueRowIndex = 2 + if (heroSlides.isEmpty() && homeServices.isNotEmpty()) 1 else 0
+    val featuredRows = remember(iranianSection, internationalSection) {
+        listOf(
+            "برگزیده‌های سینمای ایران" to iranianSection?.featured.orEmpty(),
+            "برگزیده‌های سینمای جهان" to internationalSection?.featured.orEmpty()
+        ).filter { (_, items) -> items.isNotEmpty() }
+    }
+    val cinemaRows = remember(iranianSection, internationalSection) {
+        listOf(
+            Triple("فیلم ایرانی", iranianSection, CatalogKind.MOVIE),
+            Triple("فیلم خارجی", internationalSection, CatalogKind.MOVIE),
+            Triple("سریال ایرانی", iranianSection, CatalogKind.SERIES),
+            Triple("سریال خارجی", internationalSection, CatalogKind.SERIES)
+        ).filter { (_, section, kind) ->
+            if (kind == CatalogKind.MOVIE) !section?.movies.isNullOrEmpty()
+            else !section?.series.isNullOrEmpty()
+        }
+    }
+    val showColdStartDoorways = heroSlides.isEmpty() && homeServices.isNotEmpty()
+    // Header and Hero both occupy a keyed slot, even without slides.
+    val continueRowIndex = 2 + featuredRows.size + cinemaRows.size +
+        if (showColdStartDoorways) 1 else 0
+    fun jumpToCinema(kind: CatalogKind) {
+        val index = cinemaRows.indexOfFirst { it.third == kind }
+        if (index >= 0) coroutineScope.launch {
+            scrollState.animateScrollToItem(1 + featuredRows.size + index)
+        }
+    }
     var headerEntered by remember { mutableStateOf(false) }
     var heroEntered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -806,12 +835,8 @@ fun HomeScreen(
                             scrollState.animateScrollToItem(continueRowIndex)
                         }
                     }
-                    GreetingAction.PICK_MOVIE -> viewModel.setAllCatalogFilters(
-                        CatalogFilter.MOVIE
-                    )
-                    GreetingAction.PICK_SERIES -> viewModel.setAllCatalogFilters(
-                        CatalogFilter.SERIES
-                    )
+                    GreetingAction.PICK_MOVIE -> jumpToCinema(CatalogKind.MOVIE)
+                    GreetingAction.PICK_SERIES -> jumpToCinema(CatalogKind.SERIES)
                     GreetingAction.SURPRISE ->
                         viewModel.randomCatalogItem()?.let {
                             openSpotlight(spotlightForCatalog(it))
@@ -823,6 +848,103 @@ fun HomeScreen(
         )
         Spacer(Modifier.height(14.dp))
         }
+        }
+
+        // ---------- Each provider's own editorial banner picks ----------
+        featuredRows.forEach { (title, banners) ->
+                item(key = "featured:$title", contentType = "featured-rail") {
+                Column {
+                SectionRow(
+                    title = title,
+                    items = banners,
+                    key = { it.contentUrl }
+                ) { banner ->
+                    FeaturedBannerCard(
+                        item = banner,
+                        onClick = { openSpotlight(spotlightForCatalog(banner)) },
+                        onFocused = { focused ->
+                            if (focused) {
+                                previewFromRail(
+                                    banner.backdropUrl.ifBlank { banner.posterUrl },
+                                    banner.contentUrl
+                                )
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                }
+                }
+        }
+
+        // ---------- Four explicit cinema categories ----------
+        // TV users should not have to open a tiny filter and remember its state. Each
+        // destination is now a first-class rail and is rendered only when it has content.
+        cinemaRows.forEach { (title, section, kind) ->
+                val items = if (kind == CatalogKind.MOVIE) section?.movies.orEmpty() else section?.series.orEmpty()
+                item(key = "catalog:$title", contentType = "catalog-rail") {
+                Column {
+                val isInternational = title == "سریال خارجی" || title == "فیلم خارجی"
+                CatalogSectionRow(
+                    title = title,
+                    section = section,
+                    filter = if (kind == CatalogKind.MOVIE) {
+                        CatalogFilter.MOVIE
+                    } else {
+                        CatalogFilter.SERIES
+                    },
+                    onFilterChange = {},
+                    onRefresh = {
+                        section?.serviceId?.let { serviceId ->
+                            onRefreshCatalog(serviceId)
+                            if (!isInternational) {
+                                onRefreshCatalog("parsiflix")
+                                onRefreshCatalog(HomeViewModel.IRANIAN_SERVICE_ID)
+                            }
+                            if (serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID) {
+                                onRefreshCatalog(HomeViewModel.MYMOVIZ_SERVICE_ID)
+                            }
+                        }
+                    },
+                    onOpen = { openSpotlight(spotlightForCatalog(it)) },
+                    onOpenAll = {
+                        onOpenLibrary(
+                            title,
+                            { latestSections ->
+                                libraryItems(
+                                    sections = latestSections,
+                                    kind = kind,
+                                    international = isInternational
+                                )
+                            },
+                            { selected -> openSpotlight(spotlightForCatalog(selected)) },
+                            if (isInternational) {
+                                setOf(
+                                    HomeViewModel.INTERNATIONAL_SERVICE_ID,
+                                    HomeViewModel.MYMOVIZ_SERVICE_ID
+                                )
+                            } else {
+                                setOf("parsiflix", HomeViewModel.IRANIAN_SERVICE_ID)
+                            }
+                        )
+                    },
+                    onPreview = { previewFromRail(it.posterUrl, it.contentUrl) },
+                    itemsOverride = items,
+                    showFilters = false,
+                    isRefreshing = section?.serviceId?.let { serviceId ->
+                        serviceId in refreshingCatalogServices ||
+                            (!isInternational && ("parsiflix" in refreshingCatalogServices ||
+                                HomeViewModel.IRANIAN_SERVICE_ID in refreshingCatalogServices)) ||
+                            (
+                                serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID &&
+                                    HomeViewModel.MYMOVIZ_SERVICE_ID in
+                                    refreshingCatalogServices
+                            )
+                    } == true
+                )
+                Spacer(Modifier.height(16.dp))
+                }
+                }
         }
 
         // ---------- Content-first cinematic hero ----------
@@ -864,29 +986,9 @@ fun HomeScreen(
         }
         }
 
-        item(key = "genre-discovery", contentType = "genre-rail") {
-            GenreDiscoveryRow(
-                onSelect = { category ->
-                    if (category == com.amin.tvos.data.DiscoveryCategory.MARATHON) {
-                        onOpenJourney(false)
-                    } else if (com.amin.tvos.data.ArchiveGenre.forCategory(category) != null && onOpenGenreArchive != null) {
-                        onOpenGenreArchive(category)
-                    } else {
-                    onOpenLibrary(
-                        category.libraryTitle,
-                        { sections -> GenreDiscovery.select(category, sections, titleMetadata) },
-                        { item -> openSpotlight(spotlightForCatalog(item)) },
-                        emptySet() // Cache-only discovery; no background provider pagination.
-                    )
-                    }
-                },
-                onFocused = { heroOwnsBackdrop = false }
-            )
-        }
-
         // On a truly cold start there is no catalogue yet, so keep the two playful
         // cinema doorways close at hand until Home has enough content to build a Hero.
-        if (heroSlides.isEmpty() && homeServices.isNotEmpty()) {
+        if (showColdStartDoorways) {
             item(key = "cold-start-doorways", contentType = "doorways") {
             Column {
             SectionRow(
@@ -956,9 +1058,7 @@ fun HomeScreen(
                 items = mySeries,
                 key = { it.id }
             ) { session ->
-                    val release = catalogItems.firstOrNull {
-                        it.contentUrl.trimEnd('/') == session.contentUrl.trimEnd('/')
-                    }
+                    val release = catalogByUrl[ContentMetadataPolicy.canonicalContentUrl(session.contentUrl)]
                     CatalogCard(
                         item = CatalogItem(
                             title = session.title,
@@ -1002,84 +1102,24 @@ fun HomeScreen(
             }
         }
 
-        // ---------- Four explicit cinema categories ----------
-        // TV users should not have to open a tiny filter and remember its state. Each
-        // destination is now a first-class rail and is rendered only when it has content.
-        listOf(
-            Triple("سریال ایرانی", iranianSection, CatalogKind.SERIES),
-            Triple("سریال خارجی", internationalSection, CatalogKind.SERIES),
-            Triple("فیلم ایرانی", iranianSection, CatalogKind.MOVIE),
-            Triple("فیلم خارجی", internationalSection, CatalogKind.MOVIE)
-        ).forEach { (title, section, kind) ->
-            val items = when (kind) {
-                CatalogKind.MOVIE -> section?.movies.orEmpty()
-                CatalogKind.SERIES -> section?.series.orEmpty()
-            }
-            if (items.isNotEmpty()) {
-                item(key = "catalog:$title", contentType = "catalog-rail") {
-                Column {
-                val isInternational = title == "سریال خارجی" || title == "فیلم خارجی"
-                CatalogSectionRow(
-                    title = title,
-                    section = section,
-                    filter = if (kind == CatalogKind.MOVIE) {
-                        CatalogFilter.MOVIE
+        item(key = "genre-discovery", contentType = "genre-rail") {
+            GenreDiscoveryRow(
+                onSelect = { category ->
+                    if (category == com.amin.tvos.data.DiscoveryCategory.MARATHON) {
+                        onOpenJourney(false)
+                    } else if (com.amin.tvos.data.ArchiveGenre.forCategory(category) != null && onOpenGenreArchive != null) {
+                        onOpenGenreArchive(category)
                     } else {
-                        CatalogFilter.SERIES
-                    },
-                    onFilterChange = {},
-                    onRefresh = {
-                        section?.serviceId?.let { serviceId ->
-                            onRefreshCatalog(serviceId)
-                            if (!isInternational) {
-                                onRefreshCatalog("parsiflix")
-                                onRefreshCatalog(HomeViewModel.IRANIAN_SERVICE_ID)
-                            }
-                            if (serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID) {
-                                onRefreshCatalog(HomeViewModel.MYMOVIZ_SERVICE_ID)
-                            }
-                        }
-                    },
-                    onOpen = { openSpotlight(spotlightForCatalog(it)) },
-                    onOpenAll = {
-                        onOpenLibrary(
-                            title,
-                            { latestSections ->
-                                libraryItems(
-                                    sections = latestSections,
-                                    kind = kind,
-                                    international = isInternational
-                                )
-                            },
-                            { selected -> openSpotlight(spotlightForCatalog(selected)) },
-                            if (isInternational) {
-                                setOf(
-                                    HomeViewModel.INTERNATIONAL_SERVICE_ID,
-                                    HomeViewModel.MYMOVIZ_SERVICE_ID
-                                )
-                            } else {
-                                setOf("parsiflix", HomeViewModel.IRANIAN_SERVICE_ID)
-                            }
-                        )
-                    },
-                    onPreview = { previewFromRail(it.posterUrl, it.contentUrl) },
-                    itemsOverride = items,
-                    showFilters = false,
-                    isRefreshing = section?.serviceId?.let { serviceId ->
-                        serviceId in refreshingCatalogServices ||
-                            (!isInternational && ("parsiflix" in refreshingCatalogServices ||
-                                HomeViewModel.IRANIAN_SERVICE_ID in refreshingCatalogServices)) ||
-                            (
-                                serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID &&
-                                    HomeViewModel.MYMOVIZ_SERVICE_ID in
-                                    refreshingCatalogServices
-                            )
-                    } == true
-                )
-                Spacer(Modifier.height(16.dp))
-                }
-                }
-            }
+                    onOpenLibrary(
+                        category.libraryTitle,
+                        { sections -> GenreDiscovery.select(category, sections, titleMetadata) },
+                        { item -> openSpotlight(spotlightForCatalog(item)) },
+                        emptySet() // Cache-only discovery; no background provider pagination.
+                    )
+                    }
+                },
+                onFocused = { heroOwnsBackdrop = false }
+            )
         }
 
         // Kept separate from episode-release ordering: these are provider-curated titles,
@@ -1112,42 +1152,6 @@ fun HomeScreen(
         )
         Spacer(Modifier.height(16.dp))
         }
-        }
-
-        // ---------- Each provider's own editorial banner picks ----------
-        // Deliberately below the "latest" rails: this is someone else's editorial choice, so
-        // it supports Home rather than leading it. Wide key art, one row per provider, and the
-        // two are kept apart because Iranian and international picks are unrelated selections.
-        listOf(
-            "برگزیده‌های سینمای ایران" to iranianSection,
-            "برگزیده‌های سینمای جهان" to internationalSection
-        ).forEach { (title, section) ->
-            val banners = section?.featured.orEmpty()
-            if (banners.isNotEmpty()) {
-                item(key = "featured:$title", contentType = "featured-rail") {
-                Column {
-                SectionRow(
-                    title = title,
-                    items = banners,
-                    key = { it.contentUrl }
-                ) { banner ->
-                    FeaturedBannerCard(
-                        item = banner,
-                        onClick = { openSpotlight(spotlightForCatalog(banner)) },
-                        onFocused = { focused ->
-                            if (focused) {
-                                previewFromRail(
-                                    banner.backdropUrl.ifBlank { banner.posterUrl },
-                                    banner.contentUrl
-                                )
-                            }
-                        }
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                }
-                }
-            }
         }
 
         // Journey entry points follow BOTH providers' editorial picks, not the Hero.
@@ -1184,29 +1188,6 @@ fun HomeScreen(
                             Text(quickLink.label, style = MaterialTheme.typography.titleMedium)
                         }
                     }
-            }
-            Spacer(Modifier.height(16.dp))
-            }
-            }
-        }
-
-        // ---------- Recently Opened ----------
-        if (recents.isNotEmpty()) {
-            item(key = "recently-opened", contentType = "poster-rail") {
-            Column {
-            SectionRow(
-                title = "اخیراً بازشده",
-                items = recents,
-                key = { it.id }
-            ) { item ->
-                    PosterCard(
-                        item = item,
-                        onClick = { openSpotlight(spotlightForMovie(item)) },
-                        onLongClick = { viewModel.toggleFavorite(item.id) },
-                        onFocused = { focused ->
-                            if (focused) previewFromRail(item.posterUrl, item.url)
-                        }
-                    )
             }
             Spacer(Modifier.height(16.dp))
             }
@@ -1258,7 +1239,7 @@ fun HomeScreen(
             }
         }
 
-        if (continueWatching.isEmpty() && recents.isEmpty()) {
+        if (continueWatching.isEmpty() && cinemaRows.isEmpty()) {
             item(key = "first-watch-help", contentType = "message") {
             Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                 Text(

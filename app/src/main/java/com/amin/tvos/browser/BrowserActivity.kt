@@ -1087,7 +1087,12 @@ class BrowserActivity : ComponentActivity() {
                     smSeason = com.amin.tvos.data.EpisodeResumePolicy.season(smEpisode.orEmpty())
                     pendingEpisodeAction = ""
                 }
-                if (data.optLong("position") >= 1_000L) confirmPlaybackReady()
+                if (playbackLoadingView.isShowing && data.optString("reason") == "play" &&
+                    ContentMetadataPolicy.isSameTopLevelPage(playbackUrl, webView.url.orEmpty())) {
+                    observePlaybackStart()
+                } else if (!playbackLoadingView.isShowing && data.optLong("position") >= 1_000L) {
+                    confirmPlaybackReady()
+                }
                 val contentUrl = lastContentUrl.ifBlank {
                     referrer.takeIf { adapter.isContentUrl(it) }.orEmpty()
                 }.ifBlank {
@@ -2509,18 +2514,21 @@ class BrowserActivity : ComponentActivity() {
                     observingPlaybackStart = false
                     return
                 }
-                webView.evaluateJavascript("""(function(){var v=document.querySelector('video');
+                webView.evaluateJavascript("""(function(){
+                    ${PlaybackFrameSignal.script}
+                    var v=document.querySelector('video');
                     return JSON.stringify({phase:v&&!v.paused&&v.readyState>=2?'playing':'waiting',
+                        framePresented:aminemaFramePresented(v),
                         time:v&&isFinite(v.currentTime)?v.currentTime:0});})()""") { encoded ->
                     val data = runCatching {
                         JSONObject(org.json.JSONTokener(encoded).nextValue() as String)
                     }.getOrNull()
-                    if (data != null && playbackStartupGate.observe(
+                    if (data != null && (data.optBoolean("framePresented") || playbackStartupGate.observe(
                             data.optString("phase"), data.optDouble("time", 0.0),
                             android.os.SystemClock.elapsedRealtime()
-                        )) confirmPlaybackReady()
+                        ))) confirmPlaybackReady()
                     if (playbackLoadingView.isShowing && !isFinishing && !isDestroyed)
-                        playbackAutomationHandler.postDelayed(this, 650L)
+                        playbackAutomationHandler.postDelayed(this, 300L)
                     else observingPlaybackStart = false
                 }
             }

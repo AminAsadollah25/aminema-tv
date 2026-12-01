@@ -67,6 +67,7 @@ class CatalogBackgroundSync(
     fun refresh(
         serviceId: String,
         pageLimit: Int = DEFAULT_PAGE_LIMIT,
+        lightweight: Boolean = false,
         onFinished: (() -> Unit)? = null
     ) {
         if (destroyed) {
@@ -122,7 +123,8 @@ class CatalogBackgroundSync(
         createWebView(
             service,
             requestedLimit,
-            mutableListOf<() -> Unit>().apply { onFinished?.let(::add) }
+            mutableListOf<() -> Unit>().apply { onFinished?.let(::add) },
+            lightweight = lightweight
         )
     }
 
@@ -130,7 +132,8 @@ class CatalogBackgroundSync(
     private fun createWebView(
         service: StreamingService,
         pageLimit: Int,
-        callbacks: MutableList<() -> Unit>
+        callbacks: MutableList<() -> Unit>,
+        lightweight: Boolean = false
     ) {
         if (destroyed) {
             callbacks.forEach { callback -> runCatching(callback) }
@@ -151,7 +154,7 @@ class CatalogBackgroundSync(
                 domStorageEnabled = true
                 // FarsiLand's public cards are parsed from inert HTML; images never need
                 // decoding in the sync host. Playback/poster WebViews are unaffected.
-                if (serviceId == FarsiLandPolicy.ID) blockNetworkImage = true
+                if (serviceId in setOf(FarsiLandPolicy.ID, MYMOVIZ_ID)) blockNetworkImage = true
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
                 cacheMode = WebSettings.LOAD_DEFAULT
@@ -170,7 +173,8 @@ class CatalogBackgroundSync(
         webView.addJavascriptInterface(CatalogBridge(serviceId, webView), "AminCatalog")
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
-                CookieManager.getInstance().flush()
+                // Our inert startup host only reads public cards and does not change sign-in.
+                if (!lightweight) CookieManager.getInstance().flush()
                 if (
                     scriptStarted ||
                     !Uri.parse(url).host.equals(serviceHost, ignoreCase = true)
@@ -179,7 +183,7 @@ class CatalogBackgroundSync(
                 val delay = when (serviceId) {
                     FarsiLandPolicy.ID -> 0L
                     PARSI_ID -> 1_500L
-                    MYMOVIZ_ID -> 700L
+                    MYMOVIZ_ID -> 0L
                     else -> 1_200L
                 }
                 view.postDelayed({
@@ -195,7 +199,7 @@ class CatalogBackgroundSync(
                             1
                         }
                         view.evaluateJavascript(
-                            scriptFor(serviceId, pageLimit, pageStart),
+                            scriptFor(serviceId, pageLimit, pageStart, lightweight),
                             null
                         )
                     }
@@ -210,8 +214,8 @@ class CatalogBackgroundSync(
             webView,
             FrameLayout.LayoutParams(2, 2, Gravity.BOTTOM or Gravity.END)
         )
-        handler.postDelayed(timeout, TIMEOUT_MS)
-        if (serviceId == FarsiLandPolicy.ID) {
+        handler.postDelayed(timeout, if (lightweight) STARTUP_TIMEOUT_MS else TIMEOUT_MS)
+        if (serviceId in setOf(FarsiLandPolicy.ID, MYMOVIZ_ID)) {
             // Keep the real HTTPS origin for the existing same-origin catalogue fetches,
             // but do not render the site's homepage, third-party ads or autoplay scripts.
             // DOMParser reads only cards from the fetched public archive pages.
@@ -566,6 +570,7 @@ class CatalogBackgroundSync(
         const val MAX_ITEMS = 2048
         const val MAX_ACCOUNT_ITEMS = 20
         const val TIMEOUT_MS = 35_000L
+        private const val STARTUP_TIMEOUT_MS = 12_000L
         const val MIN_PAGE_LIMIT = 1
         const val DEFAULT_PAGE_LIMIT = 4
         const val MYMOVIZ_PAGE_BATCH = 4
@@ -576,10 +581,11 @@ class CatalogBackgroundSync(
         fun scriptFor(
             serviceId: String,
             pageLimit: Int,
-            pageStart: Int = 1
+            pageStart: Int = 1,
+            lightweight: Boolean = false
         ): String =
             (when (serviceId) {
-                "farsiland" -> FarsiLandScripts.catalog(pageLimit,pageStart)
+                "farsiland" -> FarsiLandScripts.catalog(pageLimit, pageStart, lightweight)
                 PARSI_ID -> PARSI_SCRIPT
                 MYMOVIZ_ID -> MYMOVIZ_SCRIPT
                 else -> FILMROOZ_SCRIPT
@@ -1321,6 +1327,7 @@ class CatalogBackgroundSync(
         /** Public MyMoviz catalogue only; no login or watch page is touched. */
         val MYMOVIZ_SCRIPT = """
             (async function() {
+              ${MyMovizClassicCards.script}
               function clean(value) {
                 return String(value || '').replace(/\s+/g, ' ').trim();
               }
@@ -1346,8 +1353,9 @@ class CatalogBackgroundSync(
                     } : null;
                   }).filter(Boolean).slice(0, 8);
               }
-              function parse(html, kind) {
-                var doc = new DOMParser().parseFromString(html, 'text/html');
+              function parse(doc, kind) {
+                var classic = parseClassicMyMoviz(doc, kind);
+                if (doc.querySelector('li[data-feed-row]')) return classic;
                 var seen = {};
                 return Array.from(
                   doc.querySelectorAll('.mv-results-grid .mv-ritem')
@@ -1444,16 +1452,22 @@ class CatalogBackgroundSync(
                 }).filter(Boolean).slice(0, 24);
               }
               async function page(type, pageNumber) {
-                var query = '?sort=latest' +
-                  (type === 'SERIES' ? '&type=tv' : '') +
-                  (pageNumber > 1 ? '&p=' + pageNumber : '');
-                // Current classic filter form submits to /. The retired /_modern/classic
-                // redirects without preserving type=tv, returning movies for a series job.
+                var params = new URLSearchParams();
+                if (type === 'SERIES') params.set('tab', 'series');
+                if (pageNumber > 1) params.set('p', pageNumber);
+                var query = params.toString() ? '?' + params.toString() : '';
                 var response = await fetch(location.origin + '/' + query, {
-                  credentials: 'include'
+                  credentials: 'omit'
                 });
-                if (!response.ok) return [];
-                return parse(await response.text(), type);
+                if (!response.ok || new URL(response.url).origin !== location.origin) throw new Error('catalog');
+                var doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+                var items = parse(doc, type);
+                var next = doc.querySelector('#mPager #moreBtn[href]');
+                var nextUrl = next ? new URL(next.getAttribute('href'), response.url) : null;
+                var more = nextUrl && nextUrl.origin === location.origin && nextUrl.pathname === '/' &&
+                  Number(nextUrl.searchParams.get('p')) === pageNumber + 1 &&
+                  (nextUrl.searchParams.get('tab') === 'series') === (type === 'SERIES');
+                return {items:items, more:!!more};
               }
               function unique(items) {
                 var seen = {};
@@ -1469,29 +1483,28 @@ class CatalogBackgroundSync(
                 // recorded the requested end page as loaded.
                 var moviePages = [];
                 var seriesPages = [];
+                var movieMore = true, seriesMore = true;
                 for (
                   var pageNumber = __AMIN_PAGE_START__;
-                  pageNumber <= __AMIN_PAGE_LIMIT__ + 1;
+                  pageNumber <= __AMIN_PAGE_LIMIT__ && (movieMore || seriesMore);
                   pageNumber++
                 ) {
                   var pair = await Promise.all([
-                    page('MOVIE', pageNumber),
-                    page('SERIES', pageNumber)
+                    movieMore ? page('MOVIE', pageNumber) : null,
+                    seriesMore ? page('SERIES', pageNumber) : null
                   ]);
-                  moviePages.push(pair[0]);
-                  seriesPages.push(pair[1]);
+                  if (pair[0]) { moviePages.push(pair[0].items); movieMore = pair[0].more; }
+                  if (pair[1]) { seriesPages.push(pair[1].items); seriesMore = pair[1].more; }
                 }
-                var movieProbe = moviePages.pop() || [];
-                var seriesProbe = seriesPages.pop() || [];
                 var allMovies = unique([].concat.apply([], moviePages));
                 var allSeries = unique([].concat.apply([], seriesPages));
                 var movieResult = {
                   items: allMovies.slice(0, __AMIN_MAX_ITEMS__),
-                  hasMore: movieProbe.length > 0
+                  hasMore: movieMore
                 };
                 var seriesResult = {
                   items: allSeries.slice(0, __AMIN_MAX_ITEMS__),
-                  hasMore: seriesProbe.length > 0
+                  hasMore: seriesMore
                 };
                 var movies = movieResult.items;
                 var series = seriesResult.items;
