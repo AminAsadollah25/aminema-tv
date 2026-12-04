@@ -9,10 +9,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import org.json.JSONObject
 
@@ -32,6 +36,7 @@ import org.json.JSONObject
  * A broken build should never be able to auto-apply itself.
  */
 class UpdateRepository(private val context: Context) {
+    private val fileMutex = Mutex()
 
     // Application-scoped state: Home and Settings must always present the same release,
     // download progress and retry state instead of maintaining disconnected screen copies.
@@ -104,37 +109,50 @@ class UpdateRepository(private val context: Context) {
     /**
      * Downloads the APK, requires its published sha256, and hands it to the system installer.
      * Returns the downloaded file so the caller can report progress; the file is left in the
-     * cache dir for the installer to read via FileProvider and is safe to delete once the
-     * install screen has been shown.
+     * cache dir for the installer to read via FileProvider. Keep it until the update
+     * is confirmed installed; showing the install screen is not confirmation.
      */
     suspend fun download(
         release: ReleaseInfo,
         onProgress: (Int) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        val directory = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(directory, release.apkFileName)
-        downloadTo(release.apkUrl, target, onProgress)
-
-        val checksumUrl = release.sha256Url ?: run {
-            target.delete()
-            error("Checksum unavailable")
-        }
-        val expectedHash = runCatching { httpGetText(checksumUrl) }
-            .getOrNull()
-            ?.trim()
-            ?.substringBefore(' ')
-            ?.lowercase()
-            ?.takeIf { it.matches(SHA_256_PATTERN) }
-            ?: run {
-                target.delete()
-                error("Invalid checksum")
+        fileMutex.withLock {
+            val directory = File(context.cacheDir.canonicalFile, "updates")
+            check(!Files.isSymbolicLink(directory.toPath())) { "Invalid update cache path" }
+            check(directory.isDirectory || directory.mkdirs()) { "Update cache unavailable" }
+            val target = UpdateCacheFiles.apkTarget(directory, release.apkFileName)
+            val checksumUrl = release.sha256Url ?: error("Checksum unavailable")
+            val expectedHash = httpGetText(checksumUrl).trim().split(Regex("\\s+"), limit = 2).first()
+                .lowercase().takeIf { it.matches(SHA_256_PATTERN) } ?: error("Invalid checksum")
+            if (target.isFile && sha256Of(target) == expectedHash) {
+                onProgress(100)
+                return@withLock target
             }
-        val actualHash = sha256Of(target)
-        if (!actualHash.equals(expectedHash, ignoreCase = true)) {
-            target.delete()
-            error("Checksum mismatch")
+            val partial = File.createTempFile(".aminema-update-", ".part", directory)
+            try {
+                downloadTo(release.apkUrl, partial, onProgress)
+                check(sha256Of(partial) == expectedHash) { "Checksum mismatch" }
+                Files.move(partial.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING)
+                target
+            } finally {
+                partial.delete()
+            }
         }
-        target
+    }
+
+    @Suppress("DEPRECATION") // Both PackageInfo APIs are supported on our API 28+ baseline.
+    suspend fun pruneSupersededDownloads(): Long = withContext(Dispatchers.IO) {
+        fileMutex.withLock {
+            val pm = context.packageManager
+            val info = pm.getPackageInfo(context.packageName, 0)
+            val installed = UpdateCacheFiles.Archive(context.packageName, info.longVersionCode, info.versionName)
+            UpdateCacheFiles.prune(context.cacheDir, installed, System.currentTimeMillis()) { file ->
+                pm.getPackageArchiveInfo(file.absolutePath, 0)?.let {
+                    UpdateCacheFiles.Archive(it.packageName, it.longVersionCode, it.versionName)
+                }
+            }
+        }
     }
 
     fun canRequestInstalls(): Boolean = context.packageManager.canRequestPackageInstalls()
