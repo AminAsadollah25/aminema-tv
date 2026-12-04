@@ -107,6 +107,8 @@ class PlaybackSessionController(
               var action = $action;
               var requestedSeason = $requestedSeason;
 
+              ${MyMovizSeriesDom.script}
+
               // ParsiFlix live DOM:
               // div[class*="_seasonItem_"] -> div[class*="_episodeItem_"]
               // episode number and its watch button are siblings inside the row.
@@ -197,6 +199,11 @@ class PlaybackSessionController(
                 }
 
                 function attemptMyMoviz(retriesLeft) {
+                  if (myMovizClassicTitle() &&
+                      document.querySelector('#downloads #episodes a.t-st[data-season]')) {
+                    myMovizClassicActivate(mySeason, String(myEpisode), finishResult);
+                    return;
+                  }
                   var seasonButton = document.querySelector(
                     '.mv-tv__season[data-season="' + mySeason + '"]'
                   );
@@ -213,8 +220,9 @@ class PlaybackSessionController(
                     seasonButton.classList.contains('active') ||
                     seasonButton.getAttribute('aria-selected') === 'true';
                   if (!seasonSelected) {
+                    if (retriesLeft <= 0) { finishResult('NOT_FOUND:season'); return; }
                     seasonButton.click();
-                    setTimeout(function() { attemptMyMoviz(retriesLeft); }, 500);
+                    setTimeout(function() { attemptMyMoviz(retriesLeft - 1); }, 500);
                     return;
                   }
 

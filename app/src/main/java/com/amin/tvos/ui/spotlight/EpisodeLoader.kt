@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -96,7 +97,7 @@ class EpisodeLoader(
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(view, true)
         }
-        view.addJavascriptInterface(EpisodeBridge(view), BRIDGE_NAME)
+        view.addJavascriptInterface(EpisodeBridge(view, item.serviceId == "mymoviz"), BRIDGE_NAME)
         view.webViewClient = object : WebViewClient() {
             override fun onPageFinished(source: WebView, url: String) {
                 CookieManager.getInstance().flush()
@@ -125,6 +126,19 @@ class EpisodeLoader(
                     finish(null)
                 }
             }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                if (item.serviceId == "mymoviz" && request.isForMainFrame &&
+                    com.amin.tvos.data.ContentMetadataPolicy.isSameTopLevelPage(item.contentUrl, request.url.toString()) &&
+                    errorResponse.statusCode in setOf(401, 403, 404)) {
+                    Log.d("EpisodeLoader", "MyMoviz title unavailable: HTTP ${errorResponse.statusCode}")
+                    finish(null)
+                }
+            }
         }
         activity.addContentView(
             view,
@@ -138,12 +152,17 @@ class EpisodeLoader(
         } else view.loadUrl(item.contentUrl)
     }
 
-    private inner class EpisodeBridge(private val source: WebView) {
+    private inner class EpisodeBridge(private val source: WebView, private val myMoviz: Boolean) {
         @JavascriptInterface
         fun result(payload: String?) {
             Log.d("EpisodeLoader", "Bridge result received: ${payload?.take(200)}")
             handler.post {
                 if (delivered || source !== webView) return@post
+                if (myMoviz && payload == "mymoviz-access-page") {
+                    Log.d("EpisodeLoader", "MyMoviz returned an access page instead of the title")
+                    finish(null)
+                    return@post
+                }
                 val editions = parse(payload.orEmpty())
                 if (!editions.isNullOrEmpty()) {
                     finish(editions)
@@ -295,6 +314,8 @@ class EpisodeLoader(
                 }
                 return 0;
               }
+
+              ${com.amin.tvos.browser.MyMovizSeriesDom.script}
 
               // ── MyMoviz modern pattern ───────────────────────────────────
               // Season tabs are rendered immediately. The episode panel is
@@ -656,7 +677,12 @@ class EpisodeLoader(
               }
 
               try {
-                var editions = await myMovizEditions() ||
+                if (myMovizClassicAccessPage()) {
+                  AminEpisode.result('mymoviz-access-page');
+                  return;
+                }
+                var editions = (myMovizClassicTitle() && await myMovizClassicEditions()) ||
+                               await myMovizEditions() ||
                                filmRoozEditions() ||
                                parsiflixDomEditions();
                 AminEpisode.result(editions ? JSON.stringify({ editions: editions }) : null);

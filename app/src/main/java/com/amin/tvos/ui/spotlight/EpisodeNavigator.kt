@@ -20,6 +20,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -53,13 +55,35 @@ fun EpisodeNavigatorInline(
     contentUrl: String,
     onEpisodeSelected: (Episode, Season, SeriesEdition) -> Unit,
     onRetry: () -> Unit,
-    onDismiss: () -> Unit
+    onOpenProvider: (() -> Unit)?,
+    focusRequest: Int = 0,
+    onUnavailableEpisode: (() -> Unit)? = null,
+    loadFailureMessage: String = "فهرست قسمت‌ها بارگذاری نشد"
 ) {
     var selectedEdition by remember(editions) {
         mutableStateOf(editions.firstOrNull { it.isDefault } ?: editions.firstOrNull())
     }
     var selectedSeason by remember(selectedEdition) {
         mutableStateOf(selectedEdition?.seasons?.firstOrNull())
+    }
+    val entryFocus = remember(contentUrl) { FocusRequester() }
+    var retryFocusRequest by remember(contentUrl) { mutableIntStateOf(0) }
+    var handledFocusRequest by remember(contentUrl) { mutableStateOf(0 to 0) }
+    val pendingFocusRequest = focusRequest to retryFocusRequest
+    val retryWithFocus = {
+        retryFocusRequest += 1
+        onRetry()
+    }
+    val showFailure = hasFailed || (!isLoading && editions.isEmpty())
+    val hasFocusTarget = !isLoading && (showFailure ||
+        (selectedEdition?.seasons?.size ?: 0) > 1 ||
+        selectedSeason?.episodes?.isNotEmpty() == true)
+    LaunchedEffect(pendingFocusRequest, hasFocusTarget) {
+        if (handledFocusRequest == pendingFocusRequest || !hasFocusTarget) return@LaunchedEffect
+        withFrameNanos { }
+        if (runCatching { entryFocus.requestFocus() }.isSuccess) {
+            handledFocusRequest = pendingFocusRequest
+        }
     }
 
     Box(
@@ -87,31 +111,28 @@ fun EpisodeNavigatorInline(
                     )
                 }
             }
-            hasFailed || editions.isEmpty() -> {
+            showFailure -> {
                 Column(
                     modifier = Modifier.fillMaxWidth().height(200.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(text = "⚠️", style = MaterialTheme.typography.displayMedium)
-                    Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "اطلاعات قسمت‌ها یافت نشد",
+                        text = loadFailureMessage,
                         color = TextPrimary,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(20.dp))
-                    Button(
-                        onClick = onRetry,
-                        colors = ButtonDefaults.buttonColors(containerColor = CinemaRed),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = "تلاش دوباره",
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        EpisodeRecoveryAction(
+                            label = if (onOpenProvider != null) "باز کردن صفحهٔ سریال در منبع" else "تلاش دوباره",
+                            modifier = Modifier.focusRequester(entryFocus),
+                            onClick = onOpenProvider ?: retryWithFocus
                         )
+                        if (onOpenProvider != null) {
+                            EpisodeRecoveryAction(label = "تلاش دوباره", onClick = retryWithFocus)
+                        }
                     }
                 }
             }
@@ -120,7 +141,7 @@ fun EpisodeNavigatorInline(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     // Seasons (Horizontal Tabs)
-                    selectedEdition?.seasons?.let { seasons ->
+                    selectedEdition?.seasons?.takeIf { it.size > 1 }?.let { seasons ->
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -128,7 +149,9 @@ fun EpisodeNavigatorInline(
                             items(seasons) { season ->
                                 val isSelected = season.id == selectedSeason?.id
                                 FocusableCard(
-                                    modifier = Modifier.height(48.dp),
+                                    modifier = Modifier.height(48.dp).then(
+                                        if (isSelected) Modifier.focusRequester(entryFocus) else Modifier
+                                    ),
                                     shape = RoundedCornerShape(24.dp),
                                     focusedScale = 1.05f,
                                     onClick = { selectedSeason = season }
@@ -211,14 +234,21 @@ fun EpisodeNavigatorInline(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 items(episodes) { ep ->
+                                    val openSource = !ep.isAvailableOnline && onUnavailableEpisode != null
                                     FocusableCard(
                                         modifier = Modifier
                                             .width(220.dp)
-                                            .height(130.dp),
+                                            .height(130.dp)
+                                            .then(
+                                                if (selectedEdition?.seasons?.size == 1 && ep == episodes.firstOrNull())
+                                                    Modifier.focusRequester(entryFocus)
+                                                else Modifier
+                                            ),
                                         shape = RoundedCornerShape(12.dp),
                                         focusedScale = 1.06f,
                                         onClick = {
-                                            selectedEdition?.let { edition ->
+                                            if (openSource) onUnavailableEpisode?.invoke()
+                                            else selectedEdition?.let { edition ->
                                                 selectedSeason?.let { season ->
                                                     onEpisodeSelected(ep, season, edition)
                                                 }
@@ -280,7 +310,7 @@ fun EpisodeNavigatorInline(
                                                         if (char in '0'..'9') (char - '0' + '۰'.code).toChar() else char 
                                                     }.joinToString("")
                                                     
-                                                    Box(
+                                                    if (!openSource) Box(
                                                         modifier = Modifier
                                                             .size(32.dp)
                                                             .background(if (focused) CinemaRed else Color.White.copy(alpha = 0.2f), RoundedCornerShape(50)),
@@ -294,10 +324,10 @@ fun EpisodeNavigatorInline(
                                                         )
                                                     }
                                                     
-                                                    Spacer(Modifier.width(10.dp))
+                                                    if (!openSource) Spacer(Modifier.width(10.dp))
                                                     
                                                     Text(
-                                                        text = "\u200F$persianTitle",
+                                                        text = if (openSource) "\u200F$persianTitle · سایت منبع" else "\u200F$persianTitle",
                                                         color = Color.White,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.Bold,
@@ -346,6 +376,24 @@ fun EpisodeNavigatorInline(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRecoveryAction(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    FocusableCard(modifier = modifier, focusedScale = 1f, onClick = onClick) { focused ->
+        Box(
+            Modifier.heightIn(min = 48.dp)
+                .background(if (focused) TextPrimary else Color.Transparent)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(label, color = if (focused) Ink else TextPrimary, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

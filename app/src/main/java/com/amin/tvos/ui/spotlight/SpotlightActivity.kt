@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amin.tvos.AminTvApp
 import com.amin.tvos.browser.BrowserActivity
 import com.amin.tvos.data.ContentMetadataPolicy
+import com.amin.tvos.data.EpisodeSourceFallback
 import com.amin.tvos.data.PublicTitleMetadataEnricher
 import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.Episode
@@ -64,9 +65,9 @@ class SpotlightActivity : ComponentActivity() {
         }
         val initialItem = decodedItem.withProviderCapabilities()
         spotlightItem = initialItem
-
         if (supportsNativeEpisodeNavigator(initialItem)) {
             showEpisodeNavigator = true
+            episodeNavLoading = true
         }
 
         setContent {
@@ -82,6 +83,7 @@ class SpotlightActivity : ComponentActivity() {
                     isFavorite = isFavorite,
                     metadataLoading = metadataLoading,
                     showEpisodeNavigator = showEpisodeNavigator,
+                    fullScreenEpisodeContent = VERTICAL_EPISODE_PANEL,
                     onBack = { finish() },
                     onToggleFavorite = { spotlightViewModel.toggleFavorite(item) },
                     onSourceSelected = ::selectSource,
@@ -102,8 +104,23 @@ class SpotlightActivity : ComponentActivity() {
                             SpotlightAction.LATEST_EPISODE -> openBrowser(item)
                         }
                     },
-                    episodeNavigatorContent = {
-                        EpisodeNavigatorInline(
+                    episodeNavigatorContent = { focusRequest, onShowDetails ->
+                        val providerPage = EpisodeSourceFallback.titlePage(
+                            item.contentUrl, app.servicesRepository.findById(item.serviceId)?.url
+                        )?.takeIf { item.serviceId == "mymoviz" }
+                        if (VERTICAL_EPISODE_PANEL) {
+                            SeriesPilotNavigator(
+                                item = item, editions = availableEditions,
+                                isLoading = episodeNavLoading, hasFailed = episodeNavFailed,
+                                focusRequest = focusRequest, mode = LabSeriesMode.DARK,
+                                onShowDetails = onShowDetails,
+                                onSelectEpisode = { episode, season, edition ->
+                                    openBrowserWithEpisode(item, episode, season, edition)
+                                },
+                                onRetry = { startEpisodeLoad(item) },
+                                onOpenProvider = providerPage?.let { page -> { openSeriesSource(item, page) } }
+                            )
+                        } else EpisodeNavigatorInline(
                             editions = availableEditions,
                             isLoading = episodeNavLoading,
                             hasFailed = episodeNavFailed,
@@ -113,7 +130,12 @@ class SpotlightActivity : ComponentActivity() {
                                 openBrowserWithEpisode(item, episode, season, edition)
                             },
                             onRetry = { startEpisodeLoad(item) },
-                            onDismiss = { }
+                            onOpenProvider = providerPage?.let { page -> { openSeriesSource(item, page) } },
+                            focusRequest = focusRequest,
+                            loadFailureMessage = if (item.serviceId == "mymoviz") "بارگذاری از مای‌موویز ممکن نشد"
+                                else "فهرست قسمت‌ها بارگذاری نشد",
+                            onUnavailableEpisode = providerPage?.takeIf { item.serviceId == "mymoviz" }
+                                ?.let { page -> { openSeriesSource(item, page) } }
                         )
                     }
                 )
@@ -347,6 +369,21 @@ class SpotlightActivity : ComponentActivity() {
         )
     }
 
+    private fun openSeriesSource(item: SpotlightItem, titlePage: String) {
+        // This is a manual way out, not a playback or resume request.
+        startActivity(
+            BrowserActivity.intent(
+                context = this,
+                serviceId = item.serviceId,
+                url = titlePage,
+                contentUrl = titlePage,
+                contentTitle = item.title,
+                contentPoster = item.posterUrl,
+                contentBackdrop = item.backdropUrl
+            )
+        )
+    }
+
     private fun openBrowser(item: SpotlightItem) {
         startActivity(
             BrowserActivity.intent(
@@ -413,6 +450,7 @@ class SpotlightActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val VERTICAL_EPISODE_PANEL = true
         private val NATIVE_EPISODE_PROVIDERS = setOf("parsiflix", "farsiland", "filmrooz", "mymoviz")
         private const val EXTRA_ITEM = "spotlight_item"
         private const val METADATA_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1_000L

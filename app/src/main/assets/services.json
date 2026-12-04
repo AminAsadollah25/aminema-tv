@@ -171,7 +171,8 @@
       "/(?:_modern/title|tvshows|movies)/[0-9]+/"
     ],
     "playbackUrlPatterns": [
-      "/_modern/watch/[0-9]+"
+      "/_modern/watch/[0-9]+",
+      "/watch/[0-9]+/[0-9]+/[0-9]+/?(?:$|[?#])"
     ],
     "excludedUrlPatterns": [
       "(/|#)(login|signin|sign-in|auth|account|profile|settings|panel)(/|$|[?#])"

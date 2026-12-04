@@ -9,7 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,14 +106,15 @@ import com.amin.tvos.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SpotlightScreen(
     item: SpotlightItem,
     isFavorite: Boolean,
     metadataLoading: Boolean,
     showEpisodeNavigator: Boolean = false,
-    episodeNavigatorContent: @Composable () -> Unit = {},
+    fullScreenEpisodeContent: Boolean = false,
+    episodeNavigatorContent: @Composable (focusRequest: Int, onShowDetails: () -> Unit) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSourceSelected: (SourceVariant) -> Unit = {},
@@ -117,8 +122,13 @@ fun SpotlightScreen(
 ) {
     val primaryFocus = remember { FocusRequester() }
     var primaryActionReady by remember(item.contentUrl) { mutableStateOf(false) }
+    val isSeries = item.kind == CatalogKind.SERIES
+    var episodeFocusRequest by remember(item.contentUrl) { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
-    val contentVisibleState = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    // Keep series actions in the first focus pass, even while metadata is loading.
+    val contentVisibleState = remember(isSeries) {
+        androidx.compose.animation.core.MutableTransitionState(isSeries)
+    }
 
     val listState = rememberLazyListState()
     val isScrolled by remember {
@@ -126,6 +136,7 @@ fun SpotlightScreen(
     }
 
     LaunchedEffect(item.contentUrl, primaryActionReady, metadataLoading) {
+        if (isSeries) return@LaunchedEffect
         delay(150L)
         contentVisibleState.targetState = true
         if (!primaryActionReady || metadataLoading) return@LaunchedEffect
@@ -138,8 +149,16 @@ fun SpotlightScreen(
         delay(50L)
         listState.scrollToItem(0, 0)
     }
+    LaunchedEffect(isSeries, primaryActionReady) {
+        // Don't request focus again on a metadata update or steal it from the navigator.
+        if (isSeries && primaryActionReady) runCatching { primaryFocus.requestFocus() }
+    }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val platformFocusScroll = LocalBringIntoViewSpec.current
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalBringIntoViewSpec provides if (isSeries) SeriesFocusScroll else platformFocusScroll
+    ) {
         val heroArtUrl = item.backdropUrl.ifBlank { item.posterUrl }
         val backdropModel = authenticatedPosterModel(heroArtUrl, item.contentUrl,960,540)
 
@@ -430,11 +449,10 @@ fun SpotlightScreen(
                                                                 primaryActionReady = true
                                                             },
                                                         onClick = {
-                                                            if (item.primaryAction == SpotlightAction.SELECT_EPISODE) {
+                                                            if (item.primaryAction == SpotlightAction.SELECT_EPISODE && showEpisodeNavigator) {
                                                                 coroutineScope.launch {
-                                                                    // The source chooser is part of the fixed Hero now, so the
-                                                                    // next list item is always the episode navigator.
                                                                     listState.animateScrollToItem(1)
+                                                                    episodeFocusRequest += 1
                                                                 }
                                                             } else {
                                                                 onAction(item.primaryAction)
@@ -465,7 +483,22 @@ fun SpotlightScreen(
                 // Episodes (If Series)
                 if (item.kind == CatalogKind.SERIES && showEpisodeNavigator) {
                     item {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 72.dp, vertical = 24.dp)) {
+                        val onShowDetails: () -> Unit = {
+                            coroutineScope.launch {
+                                listState.animateScrollToItem(0)
+                                withFrameNanos { }
+                                runCatching { primaryFocus.requestFocus() }
+                            }
+                        }
+                        if (fullScreenEpisodeContent) {
+                            Box(Modifier.fillParentMaxHeight().fillMaxWidth()) {
+                                episodeNavigatorContent(episodeFocusRequest, onShowDetails)
+                            }
+                        } else {
+                        Column(
+                            modifier = Modifier.fillParentMaxHeight().fillMaxWidth()
+                                .padding(horizontal = 72.dp, vertical = 24.dp)
+                        ) {
                             Text(
                                 "قسمت‌ها",
                                 color = TextPrimary,
@@ -473,7 +506,8 @@ fun SpotlightScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(bottom = 16.dp)
                             )
-                            episodeNavigatorContent()
+                            episodeNavigatorContent(episodeFocusRequest, onShowDetails)
+                        }
                         }
                     }
                 }
@@ -516,6 +550,19 @@ fun SpotlightScreen(
             }
         }
     }
+}
+
+// Do not pull a previously scrolled-away hero back into view just because
+// the focused season or episode is already fully visible at a non-pivot position.
+@OptIn(ExperimentalFoundationApi::class)
+private object SeriesFocusScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        when {
+            offset < 0 && offset + size > containerSize -> 0f
+            offset < 0 -> offset
+            offset + size > containerSize -> offset + size - containerSize
+            else -> 0f
+        }
 }
 
 @Composable
