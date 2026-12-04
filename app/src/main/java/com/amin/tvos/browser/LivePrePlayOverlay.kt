@@ -10,8 +10,11 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.amin.tvos.R
+import com.amin.tvos.ui.livetv.LiveGuideStyle
 
 /**
  * A small native connection screen for live channels.
@@ -25,7 +28,8 @@ class LivePrePlayOverlay(
     context: Context,
     private val channelName: String,
     private val posterUrl: String,
-    private val onStartRequested: () -> Unit
+    private val onStartRequested: () -> Unit,
+    private val focusRetry: Boolean = true
 ) : FrameLayout(context) {
 
     private val action: TextView
@@ -34,7 +38,7 @@ class LivePrePlayOverlay(
         isClickable = true
         isFocusable = true
         isFocusableInTouchMode = true
-        setBackgroundColor(Color.rgb(8, 8, 12))
+        setBackgroundColor(if (focusRetry) Color.rgb(8, 8, 12) else LiveGuideStyle.Background)
         setOnClickListener {
             if (action.isEnabled) onStartRequested()
         }
@@ -42,7 +46,7 @@ class LivePrePlayOverlay(
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setColorFilter(Color.argb(92, 0, 0, 0))
-            if (posterUrl.isNotBlank()) {
+            if (focusRetry && posterUrl.isNotBlank()) {
                 val request = ImageRequest.Builder(context)
                     .data(posterUrl)
                     .crossfade(true)
@@ -51,10 +55,7 @@ class LivePrePlayOverlay(
                 context.imageLoader.enqueue(request)
             }
         }
-        addView(
-            artwork,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        )
+        if (focusRetry) addView(artwork, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val scrim = View(context).apply {
             background = GradientDrawable(
@@ -62,7 +63,7 @@ class LivePrePlayOverlay(
                 intArrayOf(Color.argb(30, 0, 0, 0), Color.argb(205, 0, 0, 0))
             )
         }
-        addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (focusRetry) addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val content = FrameLayout(context).apply {
             isClickable = false
@@ -73,8 +74,8 @@ class LivePrePlayOverlay(
         val title = TextView(context).apply {
             text = channelName
             setTextColor(Color.WHITE)
-            textSize = 30f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = if (focusRetry) 30f else 28f
+            typeface = if (focusRetry) Typeface.DEFAULT_BOLD else ResourcesCompat.getFont(context, R.font.vazirmatn_semibold)
             gravity = Gravity.CENTER
         }
         content.addView(
@@ -88,15 +89,15 @@ class LivePrePlayOverlay(
 
         action = TextView(context).apply {
             text = "در حال اتصال به پخش زنده…"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (focusRetry) Color.WHITE else LiveGuideStyle.Secondary)
+            textSize = if (focusRetry) 22f else 20f
+            typeface = if (focusRetry) Typeface.DEFAULT_BOLD else ResourcesCompat.getFont(context, R.font.vazirmatn_regular)
             gravity = Gravity.CENTER
             isFocusable = true
             isFocusableInTouchMode = true
             background = GradientDrawable().apply {
-                setColor(Color.rgb(226, 28, 44))
-                cornerRadius = dp(28).toFloat()
+                setColor(if (focusRetry) Color.rgb(226, 28, 44) else LiveGuideStyle.Surface)
+                cornerRadius = dp(if (focusRetry) 28 else 6).toFloat()
             }
             setPadding(dp(30), dp(16), dp(30), dp(16))
             setOnClickListener { onStartRequested() }
@@ -137,9 +138,9 @@ class LivePrePlayOverlay(
 
     fun showManualStart() {
         visibility = View.VISIBLE
-        action.text = "▶  تلاش دوباره"
+        action.text = if (focusRetry) "▶  تلاش دوباره" else "تلاش دوباره"
         action.isEnabled = true
-        action.requestFocus()
+        if (focusRetry) action.requestFocus()
     }
 
     fun hideWhenPlaying() {

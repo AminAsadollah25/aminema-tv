@@ -84,7 +84,12 @@ data class LiveChannel(
     /** Appended to the owning service's `url`. */
     val path: String,
     val logoUrl: String,
-    val category: String = ""
+    val category: String = "",
+    /** Editorial channel origin and primary broadcast language, when known. */
+    val countryCode: String = "",
+    val languageCode: String = "",
+    /** Open the official page externally; do not auto-start or probe. */
+    val manualPage: Boolean = false
 )
 
 /**

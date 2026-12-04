@@ -51,7 +51,9 @@ class LiveChannelHealthCoordinator(application: Application) {
         if (refreshJob?.isActive == true) return
         // Recreating LiveTvActivity must not restart or discard a pending run.
         if (!force && nextIndex < queue.size) return
-        val sources = interleaveLiveSources(liveChannelSources(services))
+        val sources = interleaveLiveSources(
+            liveChannelSources(services).filterNot { it.channel.manualPage }
+        )
         queue = if (force) sources else sources.filterNot { repository.isFresh(liveChannelKey(it)) }
         nextIndex = 0
         failureGuard = LiveScanFailureGuard()

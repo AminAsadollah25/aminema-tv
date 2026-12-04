@@ -21,6 +21,28 @@ fun liveChannelSources(services: List<StreamingService>): List<LiveChannelSource
         }
     }
 
+/** Independent TV card identity; route order can change as playback is confirmed. */
+data class LiveStation(val id: String, val routes: List<LiveChannelSource>) {
+    val primary: LiveChannelSource get() = routes.first()
+    val alternate: LiveChannelSource? get() = routes.drop(1).firstOrNull {
+        !it.channel.manualPage && it.service.id != primary.service.id
+    }
+}
+
+private val verifiedGemRoutes = setOf("gem-series", "gem-series-plus", "gem-river", "gem-rubix")
+
+fun liveStations(sources: List<LiveChannelSource>, health: Map<String, LiveChannelHealth>): List<LiveStation> =
+    sources.distinctBy(::liveChannelKey).groupBy { source ->
+        val slug = source.channel.id.removePrefix("${source.service.id}-")
+        // Explicit identities from both directories, not a fuzzy match on the name.
+        if (source.service.id in setOf("parsatv", "babaktv") && slug in verifiedGemRoutes) "gem:$slug"
+        else liveChannelKey(source)
+    }.map { (id, routes) ->
+        LiveStation(id, routes.sortedWith(compareByDescending<LiveChannelSource> {
+            healthRank(health[liveChannelKey(it)]?.status)
+        }.thenByDescending { providerRank(it.service.id) }))
+    }
+
 /**
  * Keeps one provider page for a title that exists in more than one directory.
  * A confirmed active page always wins; otherwise the provider order remains stable.

@@ -6,10 +6,67 @@ import com.amin.tvos.data.model.LiveHealthStatus
 import com.amin.tvos.data.model.LiveTvConfig
 import com.amin.tvos.data.model.StreamingService
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveChannelCatalogTest {
+
+    @Test
+    fun namedGemRoutesAreGroupedButSeriesPlusIsSeparate() {
+        val parsa = source("parsatv", "GEM Series", "parsatv-gem-series")
+        val babak = source("babaktv", "GEM-Series", "babaktv-gem-series")
+        val plus = source("babaktv", "GEM Series Plus", "babaktv-gem-series-plus")
+        val unknown = source("other", "GEM Series", "other-gem-series")
+        val known = mapOf(liveChannelKey(babak) to LiveChannelHealth(LiveHealthStatus.ACTIVE, 1L))
+
+        val stations = liveStations(listOf(parsa, plus, babak, unknown), known)
+
+        assertEquals(3, stations.size)
+        assertEquals(babak, stations.first().primary)
+        assertEquals(parsa, stations.first().alternate)
+        assertNull(stations[1].alternate)
+        assertNull(stations[2].alternate)
+        assertEquals(parsa, liveStations(listOf(babak, parsa), emptyMap()).single().primary)
+    }
+
+    @Test
+    fun guideOrdersNationalNetworksAndDoesNotTreatForeignLanguageAsIranian() {
+        val one = source("parsatv", "Shabake 1", "parsatv-shabake-1")
+        val sports = source("parsatv", "Shabake Varzesh", "parsatv-shabake-varzesh")
+        val english = source("parsatv", "iFilm English", "parsatv-ifilm-english").let {
+            it.copy(channel = it.channel.copy(category = "irib", languageCode = "en"))
+        }
+        val stations = liveStations(listOf(sports, one, english), emptyMap())
+        val iranian = stations.filter { liveChannelMatchesScope(it.primary, LiveChannelScope.IRAN_FA) }
+
+        assertEquals(listOf(one, sports), liveChannelSections(iranian, LiveChannelScope.IRAN_FA)
+            .single().stations.map { it.primary })
+        assertEquals("شبکه یک", localizedLiveName(one))
+        assertTrue(liveChannelMatchesScope(english, LiveChannelScope.ENGLISH))
+        assertFalse(liveChannelMatchesScope(english, LiveChannelScope.IRAN_FA))
+        assertFalse(liveChannelMatchesScope(english, LiveChannelScope.DUTCH))
+    }
+
+    @Test
+    fun englishNewsShowsUsFirstAndDutchIsKeptSeparate() {
+        fun tagged(provider: String, label: String, lang: String, country: String, category: String) =
+            source(provider, label, label).let {
+                it.copy(channel = it.channel.copy(languageCode = lang, countryCode = country, category = category))
+            }
+        val us = tagged("cbs", "CBS", "en", "US", "news")
+        val uk = tagged("bbc", "BBC", "en", "GB", "news")
+        val dutch = tagged("npo", "NPO 1", "nl", "NL", "world_general")
+        val stations = liveStations(listOf(uk, dutch, us), emptyMap())
+        val english = stations.filter { liveChannelMatchesScope(it.primary, LiveChannelScope.ENGLISH) }
+
+        assertEquals(listOf(us, uk), liveChannelSections(english, LiveChannelScope.ENGLISH)
+            .single().stations.map { it.primary })
+        assertEquals(listOf(dutch), stations.map { it.primary }.filter {
+            liveChannelMatchesScope(it, LiveChannelScope.DUTCH)
+        })
+    }
 
     @Test
     fun activeDuplicateWinsOverAnUnverifiedCopy() {

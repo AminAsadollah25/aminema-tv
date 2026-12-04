@@ -195,6 +195,90 @@
     "resumeButtonTextPatterns": []
   },
   {
+    "id": "cbs-news-live",
+    "name": "CBS News",
+    "url": "https://www.cbsnews.com",
+    "sourceLabel": "CBS News",
+    "type": "LIVE_TV",
+    "showOnHome": false,
+    "liveTv": {
+      "channels": [
+        {
+          "id": "cbs-news-24-7",
+          "name": "CBS News 24/7",
+          "path": "/live/",
+          "logoUrl": "",
+          "category": "news",
+          "countryCode": "US",
+          "languageCode": "en"
+        }
+      ]
+    }
+  },
+  {
+    "id": "aljazeera-english-live",
+    "name": "Al Jazeera English",
+    "url": "https://www.aljazeera.com",
+    "sourceLabel": "Al Jazeera",
+    "type": "LIVE_TV",
+    "showOnHome": false,
+    "liveTv": {
+      "channels": [
+        {
+          "id": "aljazeera-english",
+          "name": "Al Jazeera English",
+          "path": "/video/live",
+          "logoUrl": "",
+          "category": "news",
+          "countryCode": "QA",
+          "languageCode": "en"
+        }
+      ]
+    }
+  },
+  {
+    "id": "npo-start-live",
+    "name": "NPO Start",
+    "url": "https://npo.nl",
+    "sourceLabel": "NPO Start",
+    "type": "LIVE_TV",
+    "showOnHome": false,
+    "liveTv": {
+      "channels": [
+        {
+          "id": "npo-start-live-1",
+          "name": "NPO 1",
+          "path": "/start/live?channel=npo1",
+          "logoUrl": "",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "manualPage": true
+        },
+        {
+          "id": "npo-start-live-2",
+          "name": "NPO 2",
+          "path": "/start/live?channel=NPO2",
+          "logoUrl": "",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "manualPage": true
+        },
+        {
+          "id": "npo-start-live-3",
+          "name": "NPO 3",
+          "path": "/start/live?channel=npo-3",
+          "logoUrl": "",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "manualPage": true
+        }
+      ]
+    }
+  },
+  {
     "id": "parsatv",
     "name": "پخش زنده",
     "url": "https://www.parsatv.com",
@@ -1297,6 +1381,8 @@
         },
         {
           "id": "parsatv-fubo-sports",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "Fubo Sports",
           "path": "/name=Fubo-Sports",
           "logoUrl": "https://www.parsatv.com/index_files/channels/fubosports.jpg",
@@ -1311,6 +1397,8 @@
         },
         {
           "id": "parsatv-acc-digital-network",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "ACC Digital Network",
           "path": "/name=ACC-Digital-Network",
           "logoUrl": "https://www.parsatv.com/index_files/channels/accdn.jpg",
@@ -1339,6 +1427,8 @@
         },
         {
           "id": "parsatv-nba-tv",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "NBA TV",
           "path": "/name=NBA-TV",
           "logoUrl": "https://www.parsatv.com/index_files/channels/nbatv.png",
@@ -1353,6 +1443,8 @@
         },
         {
           "id": "parsatv-mlb-tv",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "MLB TV",
           "path": "/name=MLB-TV",
           "logoUrl": "https://www.parsatv.com/index_files/channels/mlbtv.png",
@@ -1360,6 +1452,8 @@
         },
         {
           "id": "parsatv-nfl-tv",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "NFL TV",
           "path": "/name=NFL-TV",
           "logoUrl": "https://www.parsatv.com/index_files/channels/nfltv.png",
@@ -1430,6 +1524,8 @@
         },
         {
           "id": "parsatv-cbs-sports",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "CBS Sports",
           "path": "/name=CBS-Sports",
           "logoUrl": "https://www.parsatv.com/index_files/channels/cbssports.jpg",
@@ -1472,6 +1568,8 @@
         },
         {
           "id": "parsatv-tennis-channel",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "Tennis Channel",
           "path": "/name=Tennis-Channel",
           "logoUrl": "https://www.parsatv.com/index_files/channels/tennischannel2.png",
@@ -2067,6 +2165,8 @@
         },
         {
           "id": "babaktv-moviesphere-lionsgate",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "MovieSphere by Lionsgate",
           "path": "https://babaktv.com/embed/moviesphere-by-lionsgate-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2026/08/moviesphere-by-Lionsgate.jpg",
@@ -2074,6 +2174,8 @@
         },
         {
           "id": "babaktv-pluto-tv-action",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "Pluto TV Action",
           "path": "https://babaktv.com/embed/pluto-tv-action-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2025/01/Pluto-TV-Action.jpg",
@@ -2081,6 +2183,8 @@
         },
         {
           "id": "babaktv-70s-cinema",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "70s Cinema",
           "path": "https://babaktv.com/embed/70s-cinema-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2025/02/70s-cinema.jpg",
@@ -2088,6 +2192,8 @@
         },
         {
           "id": "babaktv-history-channel",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "History Channel",
           "path": "https://babaktv.com/embed/history-channel-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2022/10/HistoryEast.jpg",
@@ -2109,6 +2215,8 @@
         },
         {
           "id": "babaktv-bbc-news",
+          "countryCode": "GB",
+          "languageCode": "en",
           "name": "BBC News",
           "path": "https://babaktv.com/embed/bbc-news-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2024/10/bbc-news.jpg",
@@ -2123,6 +2231,8 @@
         },
         {
           "id": "babaktv-fox-sports-pluto-tv",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "Fox Sports Pluto TV",
           "path": "https://babaktv.com/embed/fox-sports-pluto-tv-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2025/02/FOX-sports-pluto.jpg",
@@ -2130,6 +2240,8 @@
         },
         {
           "id": "babaktv-womens-sports-network",
+          "countryCode": "US",
+          "languageCode": "en",
           "name": "Women’s Sports Network",
           "path": "https://babaktv.com/embed/womens-sports-network-link01/",
           "logoUrl": "https://babaktv.com/wp-content/uploads/2025/01/womesn-sports-network.jpg",
