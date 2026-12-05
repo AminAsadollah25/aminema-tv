@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.amin.tvos.AminTvApp
+import com.amin.tvos.data.FilmRoozPromoPolicy
 import com.amin.tvos.data.model.CatalogItem
 import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.CatalogSection
@@ -427,6 +428,11 @@ class CatalogBackgroundSync(
                             posterUrl = poster,
                             backdropUrl = backdrop,
                             serviceId = service.id,
+                            trailerPageUrl = if (service.id == FILMROOZ_ID && kind == CatalogKind.MOVIE) {
+                                FilmRoozPromoPolicy.trailerUrl(
+                                    entry.optString("trailerPageUrl").take(2_000), service.url
+                                ).orEmpty()
+                            } else "",
                             imdbId = entry.optString("imdbId").trim().take(20),
                             episodeLabel = entry.optString("episodeLabel")
                                 .replace(Regex("""\s+"""), " ")
@@ -592,6 +598,7 @@ class CatalogBackgroundSync(
             }).replace("__AMIN_PAGE_LIMIT__", pageLimit.toString())
                 .replace("__AMIN_PAGE_START__", pageStart.toString())
                 .replace("__AMIN_MAX_ITEMS__", (pageLimit * 24).toString())
+                .replace("__AMIN_LOOKUP_PROMOS__", (!lightweight).toString())
 
         val PARSI_SCRIPT = """
             (async function() {
@@ -1020,6 +1027,29 @@ class CatalogBackgroundSync(
                   return true;
                 });
               }
+              function setTrailerPage(item, detail) {
+                if (item.kind !== 'MOVIE') return;
+                var candidates = detail.querySelectorAll('a[href*="/trailer/play/"]');
+                for (var i = 0; i < candidates.length; i++) {
+                  var url;
+                  try { url = new URL(candidates[i].getAttribute('href'), location.origin); }
+                  catch (_) { continue; }
+                  if (url.origin === location.origin && !url.search && !url.hash &&
+                      /^\/trailer\/play\/[0-9]+\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)) {
+                    item.trailerPageUrl = url.href;
+                    return;
+                  }
+                }
+              }
+              async function readTrailerPage(item) {
+                var controller = new AbortController();
+                var timeout = setTimeout(function() { controller.abort(); }, 3600);
+                try {
+                  var response = await fetch(item.contentUrl, {signal: controller.signal});
+                  if (!response.ok) return;
+                  setTrailerPage(item, new DOMParser().parseFromString(await response.text(), 'text/html'));
+                } catch (_) {} finally { clearTimeout(timeout); }
+              }
               // The provider's own banner carousel, from its home page: a Bootstrap carousel
               // whose slides are plain links wrapping one wide image each. Measured on live
               // data at 1504x846, exactly 16:9. One extra page fetch, not one per title.
@@ -1101,6 +1131,7 @@ class CatalogBackgroundSync(
                           summary: parsedDetail.summary || item.summary
                         });
                       }
+                      setTrailerPage(item, detail);
 
                       var portrait = detail.querySelector(
                         'img[src*="/img/170-256/"],img[data-src*="/img/170-256/"],' +
@@ -1306,6 +1337,11 @@ class CatalogBackgroundSync(
                 for (var i = 0; i < Math.max(movies.length, series.length); i++) {
                   if (movies[i]) all.push(movies[i]);
                   if (series[i]) all.push(series[i]);
+                }
+                // This bounded prefetch is part of explicit/full sync, never of card focus.
+                // The normal trailer page is stable; media files and tokens are not read.
+                if (__AMIN_LOOKUP_PROMOS__) {
+                  await Promise.all(movies.slice(0, 10).map(readTrailerPage));
                 }
                 var payload = {
                   all: unique(all).slice(0, __AMIN_MAX_ITEMS__),

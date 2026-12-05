@@ -83,6 +83,7 @@ class SpotlightActivity : ComponentActivity() {
                     isFavorite = isFavorite,
                     metadataLoading = metadataLoading,
                     showEpisodeNavigator = showEpisodeNavigator,
+                    startAtEpisodes = intent.getBooleanExtra(EXTRA_START_AT_EPISODES, false),
                     fullScreenEpisodeContent = VERTICAL_EPISODE_PANEL,
                     onBack = { finish() },
                     onToggleFavorite = { spotlightViewModel.toggleFavorite(item) },
@@ -453,14 +454,16 @@ class SpotlightActivity : ComponentActivity() {
         private const val VERTICAL_EPISODE_PANEL = true
         private val NATIVE_EPISODE_PROVIDERS = setOf("parsiflix", "farsiland", "filmrooz", "mymoviz")
         private const val EXTRA_ITEM = "spotlight_item"
+        private const val EXTRA_START_AT_EPISODES = "spotlight_start_at_episodes"
         private const val METADATA_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1_000L
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
 
-        fun intent(context: Context, item: SpotlightItem): Intent =
+        fun intent(context: Context, item: SpotlightItem, startAtEpisodes: Boolean = false): Intent =
             Intent(context, SpotlightActivity::class.java)
                 .putExtra(EXTRA_ITEM, json.encodeToString(item))
+                .putExtra(EXTRA_START_AT_EPISODES, startAtEpisodes)
     }
 }

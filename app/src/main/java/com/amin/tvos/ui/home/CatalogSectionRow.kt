@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit
  * «خارجی», as configured on Home.
  */
 @Composable
-fun CatalogSectionRow(
+internal fun CatalogSectionRow(
     title: String,
     section: CatalogSection?,
     filter: CatalogFilter,
@@ -51,7 +51,8 @@ fun CatalogSectionRow(
     onPreview: (CatalogItem) -> Unit = {},
     itemsOverride: List<CatalogItem>? = null,
     showFilters: Boolean = true,
-    isRefreshing: Boolean = false
+    isRefreshing: Boolean = false,
+    quickPreview: HomePreviewBinding? = null
 ) {
     val items = itemsOverride ?: section?.items(filter).orEmpty()
     val listState = rememberLazyListState()
@@ -171,13 +172,19 @@ fun CatalogSectionRow(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(items, key = { it.contentUrl }) { item ->
-                    CatalogCard(
-                        item = item,
-                        onClick = { onOpen(item) },
-                        onFocused = { focused ->
-                            if (focused) onPreview(item)
-                        }
-                    )
+                    QuickPreviewSlot(item, quickPreview, 180.dp, 280.dp, reserveHeight = false) { target ->
+                        CatalogCard(
+                            item = item,
+                            modifier = target,
+                            onClick = {
+                                quickPreview?.state?.dismiss()
+                                onOpen(item)
+                            },
+                            onFocused = { focused ->
+                                if (focused) onPreview(item)
+                            }
+                        )
+                    }
                 }
             }
         }

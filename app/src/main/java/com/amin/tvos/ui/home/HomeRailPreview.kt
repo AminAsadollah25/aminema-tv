@@ -1,0 +1,689 @@
+package com.amin.tvos.ui.home
+
+import android.provider.Settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+import com.amin.tvos.data.model.CatalogItem
+import com.amin.tvos.data.model.CatalogKind
+import com.amin.tvos.data.model.SpotlightItem
+import com.amin.tvos.ui.components.authenticatedPosterModel
+import com.amin.tvos.ui.components.rememberArtworkAccent
+import kotlinx.coroutines.delay
+
+internal class HomeRailPreviewState {
+    class Anchor(val item: CatalogItem) {
+        val requester = FocusRequester()
+        var bounds by mutableStateOf(Rect.Zero)
+    }
+
+    data class Request(val anchor: Anchor, val mouse: Boolean)
+
+    val primary = FocusRequester()
+    var pending by mutableStateOf<Request?>(null)
+        private set
+    var expanded by mutableStateOf<Anchor?>(null)
+        private set
+    var focusActionsOnOpen by mutableStateOf(false)
+        private set
+    private var mouseOpened by mutableStateOf(false)
+    private var mouseOutside by mutableStateOf(false)
+    private var hovered by mutableStateOf<Anchor?>(null)
+    private var panelBounds = Rect.Zero
+    internal var rootBounds = Rect.Zero
+    private var focused: Anchor? = null
+    private var dismissed: Anchor? = null
+    private var insidePanel = false
+
+    val pointerLeftPanel: Boolean
+        get() = expanded != null && mouseOpened && mouseOutside
+
+    fun focusChanged(anchor: Anchor, isFocused: Boolean) {
+        if (isFocused) {
+            if (focused === anchor) return
+            focused = anchor
+            if (expanded !== anchor) dismiss()
+            if (dismissed !== anchor) pending = Request(anchor, mouse = false)
+        } else {
+            if (focused === anchor) focused = null
+            if (dismissed === anchor) dismissed = null
+            if (pending?.let { it.anchor === anchor && !it.mouse } == true) pending = null
+            if (expanded === anchor && !insidePanel && !mouseOpened) dismiss()
+        }
+    }
+
+    fun hoverChanged(anchor: Anchor, entered: Boolean) {
+        if (entered) {
+            hovered = anchor
+            if (expanded !== anchor && dismissed !== anchor && !insidePanel) {
+                pending = Request(anchor, mouse = true)
+            }
+        } else if (hovered === anchor) {
+            hovered = null
+            if (pending?.let { it.anchor === anchor && it.mouse } == true) pending = null
+            if (dismissed === anchor && focused !== anchor) dismissed = null
+        }
+    }
+
+    fun panelPositioned(anchor: Anchor, bounds: Rect) {
+        if (expanded === anchor) panelBounds = bounds
+    }
+
+    fun needsHorizontalReveal(anchor: Anchor): Boolean =
+        expanded === anchor && panelBounds.width > 0 &&
+            (panelBounds.left < rootBounds.left || panelBounds.right > rootBounds.right)
+
+    fun updateMousePosition(position: Offset) {
+        val anchor = expanded ?: return
+        if (!mouseOpened) return
+        // Enter/exit on a child may be synthesized while the card animates. Only
+        // the cursor leaving the actual combined hit area should close the preview.
+        mouseOutside = !panelBounds.contains(position) && !anchor.bounds.contains(position)
+        if (mouseOutside && hovered === anchor) {
+            hoverChanged(anchor, false)
+        }
+    }
+
+    fun closeMousePreview(anchor: Anchor) {
+        if (expanded !== anchor || !pointerLeftPanel) return
+        val next = pending?.takeIf { it.mouse && hovered === it.anchor }
+        dismiss()
+        pending = next
+    }
+
+    fun open(request: Request) {
+        val anchor = request.anchor
+        val stillSelected = if (request.mouse) hovered === anchor else focused === anchor
+        if (stillSelected && pending == request && anchor.bounds.width > 0) {
+            show(anchor, request.mouse)
+        }
+    }
+
+    private fun show(anchor: Anchor, mouse: Boolean) {
+        if (expanded !== anchor) {
+            mouseOutside = false
+            panelBounds = Rect.Zero
+        }
+        mouseOpened = mouse
+        focusActionsOnOpen = false
+        expanded = anchor
+        pending = null
+    }
+
+    fun select(anchor: Anchor) {
+        if (expanded === anchor) {
+            enterActions(anchor)
+        } else if (anchor.bounds.width > 0) {
+            show(anchor, mouse = false)
+            focusActionsOnOpen = true
+        }
+    }
+
+    fun enterActions(anchor: Anchor): Boolean {
+        if (expanded !== anchor) return false
+        // Keep the panel alive during the synchronous card → button focus handoff.
+        insidePanel = true
+        mouseOpened = false
+        focusActionsOnOpen = false
+        primary.requestFocus()
+        return true
+    }
+
+    fun panelFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus && insidePanel) dismiss()
+        insidePanel = hasFocus
+    }
+
+    fun dismiss(restore: Boolean = false) {
+        val previous = expanded
+        val returnFocus = restore && !mouseOpened
+        pending = null
+        expanded = null
+        mouseOpened = false
+        mouseOutside = false
+        focusActionsOnOpen = false
+        insidePanel = false
+        if (previous != null && (restore || hovered === previous)) {
+            dismissed = previous
+            if (returnFocus && focused !== previous) previous.requester.requestFocus()
+        }
+    }
+
+    fun detach(anchor: Anchor) {
+        hoverChanged(anchor, false)
+        focusChanged(anchor, false)
+        if (expanded === anchor) dismiss()
+        if (dismissed === anchor) dismissed = null
+    }
+}
+
+internal class HomePreviewBinding(
+    val state: HomeRailPreviewState,
+    val resolve: (CatalogItem) -> SpotlightItem,
+    val onDetails: (SpotlightItem) -> Unit,
+    val onPlay: (SpotlightItem) -> Unit,
+    val trailerServiceUrl: String
+)
+
+@Composable
+private fun railPreviewAnchor(anchor: HomeRailPreviewState.Anchor, preview: HomeRailPreviewState): Modifier {
+    DisposableEffect(anchor) {
+        onDispose { preview.detach(anchor) }
+    }
+    return Modifier
+        .watchPreviewPointer(anchor) { preview.hoverChanged(anchor, it) }
+        .focusRequester(anchor.requester)
+        .onFocusChanged { preview.focusChanged(anchor, it.isFocused) }
+        .onPreviewKeyEvent {
+            when (it.key) {
+                Key.DirectionDown -> it.type == KeyEventType.KeyDown && preview.enterActions(anchor)
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    if (it.type == KeyEventType.KeyUp) preview.select(anchor)
+                    true
+                }
+                else -> false
+            }
+        }
+        .onGloballyPositioned { anchor.bounds = it.previewBounds() }
+}
+
+internal fun Modifier.trackRailPreviewPointer(preview: HomeRailPreviewState) =
+    onGloballyPositioned { preview.rootBounds = it.previewBounds() }
+        .pointerInput(preview) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
+                    when (event.type) {
+                        PointerEventType.Enter, PointerEventType.Move, PointerEventType.Exit ->
+                            preview.updateMousePosition(mouse.position + preview.rootBounds.topLeft)
+                    }
+                }
+            }
+        }
+
+private fun LayoutCoordinates.previewBounds(): Rect {
+    val start = positionInRoot()
+    return Rect(start.x, start.y, start.x + size.width, start.y + size.height)
+}
+
+private fun Modifier.watchPreviewPointer(anchor: HomeRailPreviewState.Anchor, onHover: (Boolean) -> Unit) =
+    pointerInput(anchor) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.none { it.type == PointerType.Mouse }) continue
+                when (event.type) {
+                    PointerEventType.Enter -> onHover(true)
+                    PointerEventType.Exit -> onHover(false)
+                }
+            }
+        }
+    }
+
+@Composable
+internal fun HomeRailPreviewEffects(
+    preview: HomeRailPreviewState,
+    isActive: Boolean
+) {
+    val pending = preview.pending
+    LaunchedEffect(pending, isActive) {
+        if (isActive && pending != null) {
+            delay(if (pending.mouse) 80L else 220L)
+            preview.open(pending)
+        } else if (!isActive) preview.dismiss(restore = false)
+    }
+    val anchor = preview.expanded ?: return
+    if (!isActive) return
+    val pointerLeft = preview.pointerLeftPanel
+    LaunchedEffect(anchor, pointerLeft) {
+        if (pointerLeft) {
+            delay(150L)
+            preview.closeMousePreview(anchor)
+        }
+    }
+    BackHandler { preview.dismiss(restore = true) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun QuickPreviewSlot(
+    item: CatalogItem,
+    binding: HomePreviewBinding?,
+    cardWidth: Dp,
+    bannerHeight: Dp,
+    reserveHeight: Boolean,
+    content: @Composable (Modifier) -> Unit
+) {
+    if (binding == null) {
+        content(Modifier)
+        return
+    }
+    val preview = binding.state
+    val anchor = remember(item, preview) { HomeRailPreviewState.Anchor(item) }
+    val open = preview.expanded === anchor
+    val reveal = remember { BringIntoViewRequester() }
+    val viewport = LocalConfiguration.current.screenWidthDp.dp
+    val density = LocalDensity.current
+    var measuredCardHeight by remember { mutableStateOf(bannerHeight) }
+    val wideWidth = (bannerHeight * if (reserveHeight) 2.15f else 16f / 9f)
+        .coerceAtMost(viewport * 0.63f).coerceAtLeast(cardWidth)
+    val transition = updateTransition(open, label = "quickPreview")
+    val revealProgress = transition.animateFloat(
+        transitionSpec = { tween(if (targetState) 205 else 155, easing = FastOutSlowInEasing) },
+        label = "quickPreviewReveal"
+    ) { if (it) 1f else 0f }
+    val showPanel = transition.currentState || transition.targetState
+    Box(
+        Modifier.width(cardWidth + (wideWidth - cardWidth) * revealProgress.value)
+            .then(if (reserveHeight) Modifier.heightIn(min = bannerHeight) else Modifier)
+            .then(if (showPanel) Modifier.clipToBounds() else Modifier)
+            .bringIntoViewRequester(reveal),
+        contentAlignment = Alignment.TopStart
+    ) {
+        content(railPreviewAnchor(anchor, preview)
+            .onSizeChanged { measuredCardHeight = with(density) { it.height.toDp() } }
+            .graphicsLayer { alpha = (1f - 1.8f * revealProgress.value).coerceIn(0f, 1f) })
+        if (showPanel) {
+            val title = binding.resolve(item)
+            PreviewPanel(
+                item = title,
+                anchor = anchor,
+                preview = preview,
+                // Keep the text, badges and controls measured at their final width while
+                // the row reveals the card. Only the clip and opacity change mid-transition.
+                modifier = Modifier.zIndex(3f).wrapContentWidth(Alignment.Start, unbounded = true)
+                    .width(wideWidth).height(maxOf(bannerHeight, measuredCardHeight)),
+                progress = { revealProgress.value },
+                interactive = open,
+                onDetails = { preview.dismiss(restore = true); binding.onDetails(title) },
+                onPlay = { preview.dismiss(restore = true); binding.onPlay(title) },
+                trailerServiceUrl = binding.trailerServiceUrl
+            )
+        }
+    }
+    LaunchedEffect(open, preview.focusActionsOnOpen) {
+        if (open && preview.focusActionsOnOpen) {
+            androidx.compose.runtime.withFrameNanos {}
+            preview.enterActions(anchor)
+        }
+    }
+    LaunchedEffect(open) {
+        if (open) {
+            delay(205L)
+            if (preview.needsHorizontalReveal(anchor)) reveal.bringIntoView()
+        }
+    }
+}
+
+@Composable
+private fun PreviewPanel(
+    item: SpotlightItem,
+    anchor: HomeRailPreviewState.Anchor,
+    preview: HomeRailPreviewState,
+    modifier: Modifier,
+    progress: () -> Float,
+    interactive: Boolean,
+    onDetails: () -> Unit,
+    onPlay: () -> Unit,
+    trailerServiceUrl: String
+) {
+    var actionsFocused by remember { mutableStateOf(false) }
+    val series = item.kind == CatalogKind.SERIES
+    val hasTrailer = item.trailerPageUrl.isNotBlank()
+    var playTrailer by remember(item.trailerPageUrl) { mutableStateOf(false) }
+    var trailerReady by remember(item.trailerPageUrl) { mutableStateOf(false) }
+    var trailerMuted by remember(item.trailerPageUrl) { mutableStateOf(true) }
+    var autoTrailer by remember(item.trailerPageUrl) { mutableStateOf(true) }
+    val showArtwork: () -> Unit = {
+        trailerReady = false
+        playTrailer = false
+        autoTrailer = false
+        trailerMuted = true
+    }
+    val context = LocalContext.current
+    val allowsMotion = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+    LaunchedEffect(interactive, hasTrailer, autoTrailer) {
+        if (!interactive) {
+            playTrailer = false
+            trailerReady = false
+            trailerMuted = true
+        } else if (hasTrailer && autoTrailer && allowsMotion && !playTrailer) {
+            delay(700)
+            playTrailer = true
+        }
+    }
+    val titleStyle = MaterialTheme.typography.headlineSmall.copy(
+        fontWeight = FontWeight.Bold,
+        textDirection = TextDirection.Content
+    )
+    val metadata = listOf(
+        if (series) "سریال" else "فیلم",
+        item.year,
+        item.episodeLabel.ifBlank { item.runtime },
+        item.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty(),
+        item.genres.firstOrNull().orEmpty()
+    ).filter { it.isNotBlank() }.joinToString("  •  ")
+    Surface(
+        modifier = modifier
+            .onGloballyPositioned { preview.panelPositioned(anchor, it.previewBounds()) }
+            .graphicsLayer { alpha = (progress() * 1.5f).coerceIn(0f, 1f) }
+            .onPreviewKeyEvent {
+                if (it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown) {
+                    preview.dismiss(restore = true)
+                    true
+                } else false
+            },
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFF151824),
+        contentColor = Color.White,
+        border = BorderStroke(
+            if (actionsFocused) 1.dp else 2.dp,
+            Color.White.copy(alpha = if (actionsFocused) 0.35f else 0.74f)
+        ),
+        shadowElevation = 24.dp
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            PreviewArtwork(item, anchor.item)
+            if (interactive && hasTrailer && playTrailer) {
+                InlineFilmRoozTrailer(
+                    url = item.trailerPageUrl,
+                    serviceUrl = trailerServiceUrl,
+                    muted = trailerMuted,
+                    onReady = { trailerReady = true },
+                    onFailed = showArtwork,
+                    onFinished = showArtwork,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (trailerReady) 1f else 0f }
+                )
+            }
+            if (trailerReady) Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent, 0.39f to Color.Black.copy(alpha = 0.27f),
+                        0.65f to Color.Black.copy(alpha = 0.75f), 1f to Color(0xF510121A)
+                    )
+                )
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(item.title, Modifier.fillMaxWidth(0.77f), style = titleStyle,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(metadata, style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.86f),
+                    modifier = Modifier.fillMaxWidth(0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (item.summary.isNotBlank()) {
+                    Text(item.summary,
+                        modifier = Modifier.fillMaxWidth(0.76f),
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .onFocusChanged {
+                            actionsFocused = it.hasFocus
+                            preview.panelFocusChanged(it.hasFocus)
+                        }
+                        .focusGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PreviewAction(
+                        label = if (series) "انتخاب قسمت" else "پخش",
+                        primary = true,
+                        modifier = Modifier.focusRequester(preview.primary),
+                        interactive = interactive,
+                        onClick = onPlay
+                    )
+                    if (hasTrailer) PreviewAction(
+                        label = if (playTrailer) "توقف" else "تریلر",
+                        primary = false,
+                        icon = if (playTrailer) Icons.Filled.Pause else Icons.Filled.SmartDisplay,
+                        interactive = interactive,
+                        onClick = {
+                            autoTrailer = false
+                            trailerReady = false
+                            trailerMuted = true
+                            playTrailer = !playTrailer
+                        }
+                    )
+                    PreviewAction(label = "اطلاعات", primary = false, interactive = interactive, onClick = onDetails)
+                    if (trailerReady) TrailerSoundButton(trailerMuted) { trailerMuted = !trailerMuted }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused }
+            .clip(shape).background(if (focused) Color.White else Color(0xA62C3040))
+    ) {
+        Icon(
+            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+            contentDescription = if (muted) "روشن کردن صدای تریلر" else "قطع صدای تریلر",
+            tint = if (focused) Color(0xFF151824) else Color.White
+        )
+    }
+}
+
+@Composable
+private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem) {
+    val poster = artworkItem.posterUrl.ifBlank { item.posterUrl }
+    val posterPage = if (artworkItem.posterUrl.isNotBlank()) artworkItem.contentUrl else item.contentUrl
+    val wide = (if (item.backdropPageUrl.isNotBlank()) item.backdropUrl
+        else artworkItem.backdropUrl.ifBlank { item.backdropUrl })
+        .takeUnless { it.isBlank() || (it == poster && item.backdropPageUrl.isBlank()) }
+    val widePage = item.backdropPageUrl.ifBlank {
+        if (artworkItem.backdropUrl == wide) artworkItem.contentUrl else item.contentUrl
+    }
+    var wideRejected by remember(wide) { mutableStateOf(false) }
+    var wideReady by remember(wide) { mutableStateOf(false) }
+    // Both request sizes match existing card cache keys. Only the selected card needs preview art.
+    // Keep the entire canvas painted during image loading and trailer transitions.
+    // A real wide image always takes precedence over the portrait treatment.
+    if (!wideReady) PortraitPreviewArtwork(poster, posterPage)
+    if (wide != null && !wideRejected) {
+        val model = authenticatedPosterModel(wide, widePage, 688, 387)
+        if (model != null) AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onSuccess = { success ->
+                val art = success.result.drawable
+                val isLandscape = art.intrinsicHeight > 0 &&
+                    art.intrinsicWidth.toFloat() / art.intrinsicHeight >= 1.25f
+                wideReady = isLandscape
+                wideRejected = !isLandscape
+            },
+            onError = { wideReady = false; wideRejected = true },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (wideReady) 1f else 0f }
+        )
+    }
+    if (wideReady) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.35f to Color.Black.copy(alpha = 0.15f),
+                    0.60f to Color.Black.copy(alpha = 0.70f),
+                    1f to Color(0xF510121A)
+                )
+            ).background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.54f),
+                    0.42f to Color.Black.copy(alpha = 0.22f),
+                    0.78f to Color.Transparent
+                )
+            )
+        )
+    }
+}
+
+@Composable
+private fun PortraitPreviewArtwork(poster: String, page: String) {
+    val ink = Color(0xFF10131D)
+    val accent = rememberArtworkAccent(poster, page, Color(0xFF566D88))
+    val shadow = lerp(ink, accent, 0.14f)
+    val middle = lerp(ink, accent, 0.27f)
+    val edge = lerp(ink, accent, 0.58f)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.horizontalGradient(0f to shadow, 0.54f to middle, 1f to edge)
+        ),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        if (poster.isNotBlank()) AsyncImage(
+            model = authenticatedPosterModel(poster, page, 360, 540),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true)
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to shadow,
+                    0.49f to middle,
+                    0.59f to middle,
+                    0.75f to middle.copy(alpha = 0.46f),
+                    0.93f to Color.Transparent
+                )
+            ).background(
+                Brush.verticalGradient(
+                    0.50f to Color.Transparent,
+                    1f to ink.copy(alpha = 0.76f)
+                )
+            )
+        )
+    }
+}
+
+@Composable
+private fun PreviewAction(
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+    icon: ImageVector = if (primary) Icons.Filled.PlayArrow else Icons.Filled.Info
+) {
+    val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    val highContrast = primary || focused
+    Button(
+        onClick = { if (interactive) onClick() },
+        modifier = modifier.heightIn(min = 48.dp)
+            .focusProperties { canFocus = interactive }
+            .onFocusChanged { focused = it.isFocused },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (highContrast) Color.White else Color(0xA62C3040),
+            contentColor = if (highContrast) Color(0xFF151824) else Color.White
+        ),
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 6.dp)
+        )
+        Text(label, maxLines = 1)
+    }
+}

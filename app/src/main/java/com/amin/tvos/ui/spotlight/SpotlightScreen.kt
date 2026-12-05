@@ -113,6 +113,7 @@ fun SpotlightScreen(
     isFavorite: Boolean,
     metadataLoading: Boolean,
     showEpisodeNavigator: Boolean = false,
+    startAtEpisodes: Boolean = false,
     fullScreenEpisodeContent: Boolean = false,
     episodeNavigatorContent: @Composable (focusRequest: Int, onShowDetails: () -> Unit) -> Unit = { _, _ -> },
     onBack: () -> Unit,
@@ -123,14 +124,17 @@ fun SpotlightScreen(
     val primaryFocus = remember { FocusRequester() }
     var primaryActionReady by remember(item.contentUrl) { mutableStateOf(false) }
     val isSeries = item.kind == CatalogKind.SERIES
-    var episodeFocusRequest by remember(item.contentUrl) { mutableStateOf(0) }
+    val launchEpisodes = startAtEpisodes && isSeries && showEpisodeNavigator
+    var episodeFocusRequest by remember(item.contentUrl) {
+        mutableStateOf(if (launchEpisodes) 1 else 0)
+    }
     val coroutineScope = rememberCoroutineScope()
     // Keep series actions in the first focus pass, even while metadata is loading.
     val contentVisibleState = remember(isSeries) {
         androidx.compose.animation.core.MutableTransitionState(isSeries)
     }
 
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (launchEpisodes) 1 else 0)
     val isScrolled by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 50 }
     }
@@ -151,7 +155,7 @@ fun SpotlightScreen(
     }
     LaunchedEffect(isSeries, primaryActionReady) {
         // Don't request focus again on a metadata update or steal it from the navigator.
-        if (isSeries && primaryActionReady) runCatching { primaryFocus.requestFocus() }
+        if (isSeries && primaryActionReady && !launchEpisodes) runCatching { primaryFocus.requestFocus() }
     }
 
     val platformFocusScroll = LocalBringIntoViewSpec.current
@@ -160,7 +164,9 @@ fun SpotlightScreen(
         LocalBringIntoViewSpec provides if (isSeries) SeriesFocusScroll else platformFocusScroll
     ) {
         val heroArtUrl = item.backdropUrl.ifBlank { item.posterUrl }
-        val backdropModel = authenticatedPosterModel(heroArtUrl, item.contentUrl,960,540)
+        val backdropModel = authenticatedPosterModel(
+            heroArtUrl, item.backdropPageUrl.ifBlank { item.contentUrl }, 960, 540
+        )
 
         Box(Modifier.fillMaxSize().background(Ink)) {
             // Background Layer

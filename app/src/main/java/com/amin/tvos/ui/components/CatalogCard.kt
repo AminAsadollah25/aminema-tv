@@ -175,11 +175,12 @@ fun CatalogCard(
     /** Optional canonical/source status; ordinary rails keep their existing episode footer. */
     footerLabel: String? = null,
     /** Compact archive grid; existing Home rails retain their original 270dp artwork. */
-    posterHeight: Dp = 270.dp
+    posterHeight: Dp = 270.dp,
+    modifier: Modifier = Modifier
 ) {
     val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl,360,540)
     FocusableCard(
-        modifier = Modifier.width(180.dp),
+        modifier = modifier.width(180.dp),
         focusedScale = 1.06f,
         onClick = onClick,
         onInteractionFocusChanged = onFocused

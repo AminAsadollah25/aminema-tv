@@ -49,6 +49,7 @@ import com.amin.tvos.browser.BrowserActivity
 import com.amin.tvos.data.CanonicalLibrary
 import com.amin.tvos.data.GenreDiscovery
 import com.amin.tvos.data.ContentMetadataPolicy
+import com.amin.tvos.data.FilmRoozPromoPolicy
 import com.amin.tvos.data.model.CanonicalMedia
 import com.amin.tvos.data.model.CatalogFilter
 import com.amin.tvos.data.model.CatalogItem
@@ -297,6 +298,13 @@ fun HomeScreen(
     fun openSpotlight(item: SpotlightItem) =
         context.startActivity(SpotlightActivity.intent(context, item))
 
+    val filmRoozPromoSource = services.firstOrNull { it.id == HomeViewModel.INTERNATIONAL_SERVICE_ID }
+    val filmRoozPromos = remember(filmRoozSection) {
+        (filmRoozSection?.featured.orEmpty() + filmRoozSection?.movies.orEmpty())
+            .mapNotNull { item -> FilmRoozPromoPolicy.filmKey(item.contentUrl)?.let { it to item } }
+            .groupBy({ it.first }, { it.second })
+    }
+
     fun spotlightForCatalog(item: CatalogItem): SpotlightItem {
         val canonical = canonicalMediaByUrl[
             ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
@@ -310,13 +318,28 @@ fun HomeScreen(
         }
         val selected = selectedVariant?.item ?: representative
         val meta = titleMetadata[ContentMetadataPolicy.canonicalContentUrl(selected.contentUrl)]
+        val filmRoozSourceUrl = filmRoozPromoSource?.url.orEmpty()
+        val promoItems = (listOf(item) + canonical?.variants.orEmpty().map { it.item })
+            .filter { it.serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID && it.kind == CatalogKind.MOVIE }
+            .flatMap { candidate ->
+                listOf(candidate) + filmRoozPromos[FilmRoozPromoPolicy.filmKey(candidate.contentUrl)].orEmpty()
+            }
+        val featuredArt = promoItems.firstNotNullOfOrNull { candidate ->
+            FilmRoozPromoPolicy.backdropUrl(candidate.backdropUrl, filmRoozSourceUrl)
+                ?.let { it to candidate.contentUrl }
+        }
+        val trailer = promoItems.firstNotNullOfOrNull { candidate ->
+            FilmRoozPromoPolicy.trailerUrl(candidate.trailerPageUrl, filmRoozSourceUrl)
+        }.orEmpty()
         return SpotlightItem(
             title = representative.title,
             kind = representative.kind,
             contentUrl = selected.contentUrl,
             posterUrl = representative.posterUrl.ifBlank { meta?.posterUrl.orEmpty() },
             detailPosterUrl = meta?.detailPosterUrl.orEmpty(),
-            backdropUrl = representative.backdropUrl.ifBlank { meta?.backdropUrl.orEmpty() },
+            backdropUrl = featuredArt?.first ?: representative.backdropUrl.ifBlank { meta?.backdropUrl.orEmpty() },
+            backdropPageUrl = featuredArt?.second.orEmpty(),
+            trailerPageUrl = trailer,
             serviceId = selected.serviceId,
             serviceName = selectedVariant?.providerName.orEmpty().ifBlank {
                 serviceName(selected.serviceId)
@@ -656,6 +679,32 @@ fun HomeScreen(
 
     val scrollState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    // Local, unpublished interaction pilot for the featured and four primary catalog rails.
+    val railPreview = remember { HomeRailPreviewState() }
+    val previewBinding = HomePreviewBinding(
+        state = railPreview,
+        resolve = ::spotlightForCatalog,
+        onDetails = ::openSpotlight,
+        trailerServiceUrl = filmRoozPromoSource?.url.orEmpty(),
+        onPlay = { item ->
+            if (item.kind == CatalogKind.SERIES) {
+                context.startActivity(SpotlightActivity.intent(context, item, startAtEpisodes = true))
+            } else {
+                context.startActivity(
+                    BrowserActivity.intent(
+                        context = context,
+                        serviceId = item.serviceId,
+                        url = item.contentUrl,
+                        contentUrl = item.contentUrl,
+                        contentTitle = item.title,
+                        contentPoster = item.posterUrl,
+                        contentBackdrop = item.backdropUrl,
+                        directPlay = item.directPlay
+                    )
+                )
+            }
+        }
+    )
     val featuredRows = remember(iranianSection, internationalSection) {
         listOf(
             "برگزیده‌های سینمای ایران" to iranianSection?.featured.orEmpty(),
@@ -691,7 +740,7 @@ fun HomeScreen(
         heroEntered = true
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().trackRailPreviewPointer(railPreview)) {
     CinematicBackground(posterUrl = visibleBackdrop.first, pageUrl = visibleBackdrop.second)
 
     LazyColumn(
@@ -859,18 +908,24 @@ fun HomeScreen(
                     items = banners,
                     key = { it.contentUrl }
                 ) { banner ->
-                    FeaturedBannerCard(
-                        item = banner,
-                        onClick = { openSpotlight(spotlightForCatalog(banner)) },
-                        onFocused = { focused ->
-                            if (focused) {
-                                previewFromRail(
-                                    banner.backdropUrl.ifBlank { banner.posterUrl },
-                                    banner.contentUrl
-                                )
+                    QuickPreviewSlot(banner, previewBinding, 344.dp, 216.dp, reserveHeight = true) { target ->
+                        FeaturedBannerCard(
+                            item = banner,
+                            modifier = target,
+                            onClick = {
+                                railPreview.dismiss()
+                                openSpotlight(spotlightForCatalog(banner))
+                            },
+                            onFocused = { focused ->
+                                if (focused) {
+                                    previewFromRail(
+                                        banner.backdropUrl.ifBlank { banner.posterUrl },
+                                        banner.contentUrl
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 }
@@ -929,6 +984,7 @@ fun HomeScreen(
                         )
                     },
                     onPreview = { previewFromRail(it.posterUrl, it.contentUrl) },
+                    quickPreview = previewBinding,
                     itemsOverride = items,
                     showFilters = false,
                     isRefreshing = section?.serviceId?.let { serviceId ->
@@ -1253,6 +1309,10 @@ fun HomeScreen(
         }
         item(key = "bottom-spacing", contentType = "spacing") { Spacer(Modifier.height(32.dp)) }
     }
+    HomeRailPreviewEffects(
+        preview = railPreview,
+        isActive = homeLifecycle == Lifecycle.State.RESUMED
+    )
     }
 }
 

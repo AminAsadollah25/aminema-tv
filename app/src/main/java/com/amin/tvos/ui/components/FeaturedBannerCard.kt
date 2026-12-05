@@ -50,7 +50,8 @@ import com.amin.tvos.ui.theme.SurfaceElevated
 fun FeaturedBannerCard(
     item: CatalogItem,
     onClick: () -> Unit,
-    onFocused: (Boolean) -> Unit = {}
+    onFocused: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val art = item.backdropUrl.ifBlank { item.posterUrl }
     val model = authenticatedPosterModel(
@@ -60,7 +61,7 @@ fun FeaturedBannerCard(
         heightPx = 387
     )
     FocusableCard(
-        modifier = Modifier.width(344.dp),
+        modifier = modifier.width(344.dp),
         shape = RoundedCornerShape(20.dp),
         focusedScale = 1.045f,
         onClick = onClick,

@@ -102,7 +102,9 @@ data class CatalogItem(
     val directors: List<PersonRef> = emptyList(),
     val cast: List<PersonRef> = emptyList(),
     /** Original provider label when title was localized from that same public detail page. */
-    val sourceTitle: String = ""
+    val sourceTitle: String = "",
+    /** Verified top-level trailer page, never a media-file link. */
+    val trailerPageUrl: String = ""
 )
 
 /**

@@ -74,7 +74,10 @@ data class SpotlightItem(
      * Defaults preserve every old Intent/cache payload and no persistent library migration is
      * performed in v0.16.6.
      */
-    val sourceVariants: List<SourceVariant> = emptyList()
+    val sourceVariants: List<SourceVariant> = emptyList(),
+    val trailerPageUrl: String = "",
+    /** Source page for a separately verified banner on an alternate provider. */
+    val backdropPageUrl: String = ""
 )
 
 /** Cached visible metadata read from one normal provider detail page. */

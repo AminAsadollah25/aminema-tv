@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.25.2/code72 — پیش‌نمایش سینمایی Home
+
+دامنه و حدود: `RELEASE_NOTES_0.25.2.md`، `TEST_REPORT_0.25.2.md` و بخش آغازین `ENGINEERING-HANDOFF-FA.md`. انتشار این نسخه را در [GitHub Releases](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.25.2) تطبیق دهید؛ بخش‌های پایین تاریخچه‌اند. مرحلهٔ بعد بازخورد باکس واقعی است، بدون تغییر در نشست‌های موجود.
+
 ## منتشرشده و تأییدشده 0.24.7/code67 — 2026-12-01
 
 Commit `4035a8e934e2e88dd3bca1202ccb1c646e605777` / Tag `v0.24.7`. GitHub Latest و APK/SHA عمومی با فایل تست‌شده و امضای قبلی برابرند. مرجع RELEASE_REPORT_0.24.7.md، TEST_REPORT_0.24.7.md و بخش فنی تازهٔ ENGINEERING-HANDOFF-FA.md. گام بعد: بازخورد باکس واقعی؛ پخش زنده و بهبودهای بنچ‌مارک جدا.

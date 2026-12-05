@@ -1,0 +1,226 @@
+package com.amin.tvos.ui.home
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.view.MotionEvent
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.amin.tvos.data.FilmRoozPromoPolicy
+import com.amin.tvos.data.model.UserAgentMode
+
+/**
+ * One non-interactive video surface behind Home's native controls. Loads only the
+ * provider's verified trailer page; no exported bridge, media URL, cookie copying,
+ * feature-film history, or persistent player cache belongs to this component.
+ */
+@Composable
+internal fun InlineFilmRoozTrailer(
+    url: String,
+    serviceUrl: String,
+    muted: Boolean,
+    onReady: () -> Unit,
+    onFailed: () -> Unit,
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val safeUrl = FilmRoozPromoPolicy.trailerUrl(url, serviceUrl) ?: return
+    val ready = rememberUpdatedState(onReady)
+    val failed = rememberUpdatedState(onFailed)
+    val finished = rememberUpdatedState(onFinished)
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            TrailerWebView(context).apply {
+                configure(safeUrl, { ready.value() }, { failed.value() }, { finished.value() })
+            }
+        },
+        update = { it.updateMute(muted) },
+        onRelease = { it.release() }
+    )
+}
+
+private class TrailerWebView(context: Context) : WebView(context) {
+    private var released = false
+    private var muted = true
+    private var playerInitialized = false
+    private var allowPlayback = false
+    private val nativeMute = WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun configure(url: String, onReady: () -> Unit, onFailed: () -> Unit, onFinished: () -> Unit) {
+        setBackgroundColor(Color.BLACK)
+        isFocusable = false
+        isFocusableInTouchMode = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        overScrollMode = View.OVER_SCROLL_NEVER
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            // Older WebViews may not have native audio muting. Keep autoplay gated until
+            // the identified trailer video itself has been muted in that case.
+            mediaPlaybackRequiresUserGesture = !nativeMute
+            userAgentString = UserAgentMode.DESKTOP.value
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+        muteNativeAudio(true)
+        allowPlayback = nativeMute
+        var finished = false
+        var loading = false
+        fun fail() {
+            if (finished || released) return
+            finished = true
+            muteNativeAudio(true)
+            onFailed()
+        }
+        var attempts = 0
+        val poll = object : Runnable {
+            override fun run() {
+                if (released || finished) return
+                if (attempts++ >= 18) { fail(); return }
+                evaluateJavascript(trailerScript(muted, allowPlayback)) { raw ->
+                    if (released || finished) return@evaluateJavascript
+                    if (raw != "\"waiting\"") {
+                        playerInitialized = true
+                        if (!allowPlayback) {
+                            allowPlayback = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                        }
+                    }
+                    if (raw == "\"playing\"") {
+                        finished = true
+                        onReady()
+                        watchForEnd(onFinished)
+                    } else postDelayed(this, 360L)
+                }
+            }
+        }
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && request.url.toString() != url
+
+            override fun onPageFinished(view: WebView, page: String) {
+                if (!loading && page == url && !released) {
+                    loading = true
+                    post(poll)
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) fail()
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (!released) {
+                    finished = true
+                    onFailed()
+                }
+                return true
+            }
+        }
+        postDelayed({ fail() }, 12_000L)
+        loadUrl(url)
+    }
+
+    private fun watchForEnd(onFinished: () -> Unit) {
+        val watch = object : Runnable {
+            override fun run() {
+                if (released) return
+                evaluateJavascript(
+                    """(function(){
+                        var player=document.querySelector('.aminema-inline-trailer');
+                        var video=player&&player.querySelector('video');
+                        if(!video||video.ended||video.error) return true;
+                        var jw=typeof jwplayer==='function'?jwplayer(player.id):null;
+                        var state=jw&&jw.getState?jw.getState():null;
+                        return state==='complete'||state==='idle'||state==='error';
+                    })()""".trimIndent()
+                ) { ended ->
+                    if (released) return@evaluateJavascript
+                    if (ended == "true") onFinished() else postDelayed(this, 750L)
+                }
+            }
+        }
+        postDelayed(watch, 750L)
+    }
+
+    fun updateMute(value: Boolean) {
+        if (value == muted || released) return
+        muted = value
+        muteNativeAudio(value)
+        if (playerInitialized) evaluateJavascript(
+            "(function(){var root=document.querySelector('.aminema-inline-trailer');" +
+                "var v=root&&root.querySelector('video');" +
+                "if(root&&typeof jwplayer==='function'){" +
+                "var p=jwplayer(root.id);if(p&&p.setMute)p.setMute($value);}" +
+                "if(v){v.defaultMuted=$value;v.muted=$value;}})()", null
+        )
+    }
+
+    private fun muteNativeAudio(value: Boolean) {
+        if (nativeMute) WebViewCompat.setAudioMuted(this, value)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean = false
+
+    fun release() {
+        if (released) return
+        released = true
+        muteNativeAudio(true)
+        onPause()
+        stopLoading()
+        destroy()
+    }
+}
+
+private fun trailerScript(muted: Boolean, play: Boolean) = """
+    (function() {
+      try {
+        var video = document.querySelector('.jwplayer video');
+        var player = video && video.closest('.jwplayer');
+        if (!player) return 'waiting';
+        if (!player.classList.contains('aminema-inline-trailer')) {
+          player.classList.add('aminema-inline-trailer');
+          var style = document.createElement('style');
+          style.textContent =
+            'html,body{background:#000!important;overflow:hidden!important;margin:0!important}' +
+            'body{visibility:hidden!important}' +
+            '.aminema-inline-trailer{visibility:visible!important;position:fixed!important;' +
+            'top:0!important;left:0!important;width:100vw!important;height:100vh!important;' +
+            'max-width:none!important;max-height:none!important;margin:0!important;z-index:2147483647!important}' +
+            '.aminema-inline-trailer video{object-fit:cover!important;pointer-events:none!important}';
+          document.head.appendChild(style);
+        }
+        var jw = typeof jwplayer === 'function' ? jwplayer(player.id) : null;
+        if (jw && jw.setMute && (!jw.getMute || jw.getMute() !== $muted)) jw.setMute($muted);
+        video.defaultMuted = $muted;
+        video.muted = $muted;
+        video.playsInline = true;
+        if ($play && !video.ended) {
+          // JW remains idle when only the underlying HTML5 element is asked to play;
+          // initiate the same ordinary playback as the provider's Play control.
+          var state = jw && jw.getState ? jw.getState() : '';
+          if (jw && jw.play && (state === 'idle' || state === 'paused')) jw.play(true);
+          else if (!jw && video.paused) {
+            var start = video.play();
+            if (start && start.catch) start.catch(function(){});
+          }
+        }
+        return video.videoWidth > 0 && video.currentTime > 0.06 ? 'playing' : 'buffering';
+      } catch (_) { return 'waiting'; }
+    })()
+""".trimIndent()
