@@ -115,6 +115,11 @@ class CanonicalLibraryTest {
 
         assertEquals("mymoviz", result.single().representative.serviceId)
         assertTrue(result.single().representative.hasPersianDub)
+        val preferred = CanonicalLibrary.mergeLatest(
+            listOf(listOf(dubbed), listOf(original)), preferFilmRooz = true
+        ).single()
+        assertEquals("filmrooz", preferred.representative.serviceId)
+        assertEquals(setOf("filmrooz", "mymoviz"), preferred.variants.map { it.providerId }.toSet())
     }
 
     @Test

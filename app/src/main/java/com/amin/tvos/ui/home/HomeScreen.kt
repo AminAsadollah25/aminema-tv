@@ -81,7 +81,7 @@ import kotlinx.coroutines.delay
 import com.amin.tvos.diagnostics.StartupDiagnostics
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenGenreArchive: ((com.amin.tvos.data.DiscoveryCategory) -> Unit)? = null,
     onOpenJourney: (Boolean) -> Unit = {},
@@ -89,7 +89,8 @@ fun HomeScreen(
         String,
         (List<CatalogSection>) -> List<CatalogItem>,
         (CatalogItem) -> Unit,
-        Set<String>
+        Set<String>,
+        HomePreviewBinding
     ) -> Unit,
     onRefreshCatalog: (String) -> Unit,
     viewModel: HomeViewModel = viewModel()
@@ -176,7 +177,8 @@ fun HomeScreen(
                 providerNames = providerNames,
                 // Only Home is bounded; View All retains the complete cached library.
                 limit = 288,
-                providerItemLimit = 288
+                providerItemLimit = 288,
+                preferFilmRooz = true
             )
             Triple(
                 merged(filmRoozSection?.all.orEmpty(), myMovizSection?.all.orEmpty()),
@@ -278,7 +280,8 @@ fun HomeScreen(
             providerLists = providerLists,
             metadataByUrl = titleMetadata,
             providerNames = providerNames,
-            limit = 2048
+            limit = 2048,
+            preferFilmRooz = true
         ).map(CanonicalMedia::representative)
     }
     fun previewFor(item: MovieItem): CatalogItem {
@@ -980,7 +983,8 @@ fun HomeScreen(
                                 )
                             } else {
                                 setOf("parsiflix", HomeViewModel.IRANIAN_SERVICE_ID)
-                            }
+                            },
+                            previewBinding
                         )
                     },
                     onPreview = { previewFromRail(it.posterUrl, it.contentUrl) },
@@ -1170,7 +1174,8 @@ fun HomeScreen(
                         category.libraryTitle,
                         { sections -> GenreDiscovery.select(category, sections, titleMetadata) },
                         { item -> openSpotlight(spotlightForCatalog(item)) },
-                        emptySet() // Cache-only discovery; no background provider pagination.
+                        emptySet(), // Cache-only discovery; no background provider pagination.
+                        previewBinding
                     )
                     }
                 },
@@ -1198,7 +1203,8 @@ fun HomeScreen(
                         }?.popularSeries.orEmpty()
                     },
                     { selected -> openSpotlight(spotlightForCatalog(selected)) },
-                    setOf(HomeViewModel.INTERNATIONAL_SERVICE_ID)
+                    setOf(HomeViewModel.INTERNATIONAL_SERVICE_ID),
+                    previewBinding
                 )
             },
             onPreview = { previewFromRail(it.posterUrl, it.contentUrl) },

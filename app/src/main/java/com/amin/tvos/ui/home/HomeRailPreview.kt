@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +95,7 @@ import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.SpotlightItem
 import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.components.rememberArtworkAccent
+import com.amin.tvos.data.FilmRoozTrailerLookup
 import kotlinx.coroutines.delay
 
 internal class HomeRailPreviewState {
@@ -242,7 +244,7 @@ internal class HomeRailPreviewState {
     }
 }
 
-internal class HomePreviewBinding(
+internal data class HomePreviewBinding(
     val state: HomeRailPreviewState,
     val resolve: (CatalogItem) -> SpotlightItem,
     val onDetails: (SpotlightItem) -> Unit,
@@ -338,6 +340,10 @@ internal fun QuickPreviewSlot(
     cardWidth: Dp,
     bannerHeight: Dp,
     reserveHeight: Boolean,
+    fullWidth: Boolean = false,
+    fixedPreviewHeight: Boolean = false,
+    /** Scroll the whole opened card into view, vertically too (archive grid rows). */
+    revealWhole: Boolean = false,
     content: @Composable (Modifier) -> Unit
 ) {
     if (binding == null) {
@@ -351,7 +357,7 @@ internal fun QuickPreviewSlot(
     val viewport = LocalConfiguration.current.screenWidthDp.dp
     val density = LocalDensity.current
     var measuredCardHeight by remember { mutableStateOf(bannerHeight) }
-    val wideWidth = (bannerHeight * if (reserveHeight) 2.15f else 16f / 9f)
+    val wideWidth = if (fullWidth) cardWidth else (bannerHeight * if (reserveHeight) 2.15f else 16f / 9f)
         .coerceAtMost(viewport * 0.63f).coerceAtLeast(cardWidth)
     val transition = updateTransition(open, label = "quickPreview")
     val revealProgress = transition.animateFloat(
@@ -360,8 +366,14 @@ internal fun QuickPreviewSlot(
     ) { if (it) 1f else 0f }
     val showPanel = transition.currentState || transition.targetState
     Box(
-        Modifier.width(cardWidth + (wideWidth - cardWidth) * revealProgress.value)
-            .then(if (reserveHeight) Modifier.heightIn(min = bannerHeight) else Modifier)
+        (if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(cardWidth + (wideWidth - cardWidth) * revealProgress.value))
+            .then(when {
+                fullWidth && showPanel -> Modifier.height(
+                    measuredCardHeight + (bannerHeight - measuredCardHeight).coerceAtLeast(0.dp) * revealProgress.value
+                )
+                reserveHeight -> Modifier.heightIn(min = bannerHeight)
+                else -> Modifier
+            })
             .then(if (showPanel) Modifier.clipToBounds() else Modifier)
             .bringIntoViewRequester(reveal),
         contentAlignment = Alignment.TopStart
@@ -377,8 +389,10 @@ internal fun QuickPreviewSlot(
                 preview = preview,
                 // Keep the text, badges and controls measured at their final width while
                 // the row reveals the card. Only the clip and opacity change mid-transition.
-                modifier = Modifier.zIndex(3f).wrapContentWidth(Alignment.Start, unbounded = true)
-                    .width(wideWidth).height(maxOf(bannerHeight, measuredCardHeight)),
+                modifier = Modifier.zIndex(3f)
+                    .then(if (fullWidth) Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                    else Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(wideWidth))
+                    .height(if (fixedPreviewHeight) bannerHeight else maxOf(bannerHeight, measuredCardHeight)),
                 progress = { revealProgress.value },
                 interactive = open,
                 onDetails = { preview.dismiss(restore = true); binding.onDetails(title) },
@@ -396,7 +410,7 @@ internal fun QuickPreviewSlot(
     LaunchedEffect(open) {
         if (open) {
             delay(205L)
-            if (preview.needsHorizontalReveal(anchor)) reveal.bringIntoView()
+            if (fullWidth || revealWhole || preview.needsHorizontalReveal(anchor)) reveal.bringIntoView()
         }
     }
 }
@@ -415,11 +429,24 @@ private fun PreviewPanel(
 ) {
     var actionsFocused by remember { mutableStateOf(false) }
     val series = item.kind == CatalogKind.SERIES
-    val hasTrailer = item.trailerPageUrl.isNotBlank()
-    var playTrailer by remember(item.trailerPageUrl) { mutableStateOf(false) }
-    var trailerReady by remember(item.trailerPageUrl) { mutableStateOf(false) }
-    var trailerMuted by remember(item.trailerPageUrl) { mutableStateOf(true) }
-    var autoTrailer by remember(item.trailerPageUrl) { mutableStateOf(true) }
+    var fetchedTrailer by remember(item.contentUrl) { mutableStateOf("") }
+    val trailerUrl = item.trailerPageUrl.ifBlank { fetchedTrailer }
+    val hasTrailer = trailerUrl.isNotBlank()
+    // Trailers live on FilmRooz even when the title opens on another verified source.
+    val trailerSourcePage = if (item.serviceId == "filmrooz") item.contentUrl
+        else item.sourceVariants.firstOrNull {
+            it.providerId == "filmrooz" && it.item.kind == CatalogKind.MOVIE
+        }?.item?.contentUrl.orEmpty()
+    LaunchedEffect(interactive, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
+        if (interactive && trailerSourcePage.isNotBlank() && !series && trailerUrl.isBlank()) {
+            delay(300)
+            fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
+        }
+    }
+    var playTrailer by remember(item.contentUrl) { mutableStateOf(false) }
+    var trailerReady by remember(item.contentUrl) { mutableStateOf(false) }
+    var trailerMuted by remember(item.contentUrl) { mutableStateOf(true) }
+    var autoTrailer by remember(item.contentUrl) { mutableStateOf(true) }
     val showArtwork: () -> Unit = {
         trailerReady = false
         playTrailer = false
@@ -474,7 +501,7 @@ private fun PreviewPanel(
             PreviewArtwork(item, anchor.item)
             if (interactive && hasTrailer && playTrailer) {
                 InlineFilmRoozTrailer(
-                    url = item.trailerPageUrl,
+                    url = trailerUrl,
                     serviceUrl = trailerServiceUrl,
                     muted = trailerMuted,
                     onReady = { trailerReady = true },
@@ -528,7 +555,7 @@ private fun PreviewPanel(
                         onClick = onPlay
                     )
                     if (hasTrailer) PreviewAction(
-                        label = if (playTrailer) "توقف" else "تریلر",
+                        label = "تریلر",
                         primary = false,
                         icon = if (playTrailer) Icons.Filled.Pause else Icons.Filled.SmartDisplay,
                         interactive = interactive,
@@ -548,7 +575,7 @@ private fun PreviewPanel(
 }
 
 @Composable
-private fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
+internal fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     IconButton(

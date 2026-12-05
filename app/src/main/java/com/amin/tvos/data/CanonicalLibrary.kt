@@ -56,7 +56,8 @@ object CanonicalLibrary {
         metadataByUrl: Map<String, TitleMetadata> = emptyMap(),
         providerNames: Map<String, String> = emptyMap(),
         limit: Int = 24,
-        providerItemLimit: Int? = null
+        providerItemLimit: Int? = null,
+        preferFilmRooz: Boolean = false
     ): List<CanonicalMedia> {
         if (limit <= 0) return emptyList()
         val windows = if (providerItemLimit != null) {
@@ -68,13 +69,14 @@ object CanonicalLibrary {
                 windows.forEach { list -> list.getOrNull(index)?.let(::add) }
             }
         }
-        return canonicalize(balanced, metadataByUrl, providerNames).take(limit)
+        return canonicalize(balanced, metadataByUrl, providerNames, preferFilmRooz).take(limit)
     }
 
     fun canonicalize(
         items: List<CatalogItem>,
         metadataByUrl: Map<String, TitleMetadata> = emptyMap(),
-        providerNames: Map<String, String> = emptyMap()
+        providerNames: Map<String, String> = emptyMap(),
+        preferFilmRooz: Boolean = false
     ): List<CanonicalMedia> {
         val variants = items
             .filter { it.title.isNotBlank() && it.contentUrl.isNotBlank() }
@@ -115,7 +117,7 @@ object CanonicalLibrary {
             }
         }
 
-        return groups.map(MutableGroup::toCanonical)
+        return groups.map { it.toCanonical(preferFilmRooz) }
     }
 
     private class MutableGroup(
@@ -141,13 +143,14 @@ object CanonicalLibrary {
             return best
         }
 
-        fun toCanonical(): CanonicalMedia {
+        fun toCanonical(preferFilmRooz: Boolean): CanonicalMedia {
             val distinct = variants.distinctBy {
                 ContentMetadataPolicy.canonicalContentUrl(it.item.contentUrl)
             }
             val preferred = distinct.maxWithOrNull(
                 compareBy<SourceVariant>(
                     { if (it.providerId == "parsiflix") 1 else 0 },
+                    { if (preferFilmRooz && it.providerId == FILMROOZ_ID) 1 else 0 },
                     // A dubbed series is just as important as a dubbed movie.  Keeping this
                     // rule at canonical selection time lets the same title card expose the
                     // dubbed series provider without changing the user's provider sessions.

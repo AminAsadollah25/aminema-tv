@@ -1,5 +1,25 @@
 package com.amin.tvos.ui.spotlight
 
+import android.provider.Settings
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amin.tvos.data.FilmRoozTrailerLookup
+import com.amin.tvos.ui.home.InlineFilmRoozTrailer
+import com.amin.tvos.ui.home.TrailerSoundButton
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,7 +59,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -89,6 +111,7 @@ import com.amin.tvos.data.model.SpotlightItem
 import com.amin.tvos.ui.components.FocusableCard
 import com.amin.tvos.ui.components.LargeTitlePoster
 import com.amin.tvos.ui.components.authenticatedPosterModel
+import com.amin.tvos.ui.components.blurredBackdropModel
 import com.amin.tvos.ui.metadata.displayReleaseYear
 import com.amin.tvos.ui.metadata.displayTitle
 import com.amin.tvos.ui.metadata.compactEpisodeLabel
@@ -114,6 +137,7 @@ fun SpotlightScreen(
     metadataLoading: Boolean,
     showEpisodeNavigator: Boolean = false,
     startAtEpisodes: Boolean = false,
+    trailerServiceUrl: String = "",
     fullScreenEpisodeContent: Boolean = false,
     episodeNavigatorContent: @Composable (focusRequest: Int, onShowDetails: () -> Unit) -> Unit = { _, _ -> },
     onBack: () -> Unit,
@@ -122,7 +146,9 @@ fun SpotlightScreen(
     onAction: (SpotlightAction) -> Unit
 ) {
     val primaryFocus = remember { FocusRequester() }
-    var primaryActionReady by remember(item.contentUrl) { mutableStateOf(false) }
+    // Keyed to the title (canonical id) rather than the playback page, so a source switch does
+    // not re-run the initial focus pass and pull focus off the source button.
+    var primaryActionReady by remember(item.canonicalId.ifBlank { item.contentUrl }) { mutableStateOf(false) }
     val isSeries = item.kind == CatalogKind.SERIES
     val launchEpisodes = startAtEpisodes && isSeries && showEpisodeNavigator
     var episodeFocusRequest by remember(item.contentUrl) {
@@ -138,8 +164,67 @@ fun SpotlightScreen(
     val isScrolled by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 50 }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val motionEnabled = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val trailerVisible = !isSeries && !isScrolled && lifecycle == Lifecycle.State.RESUMED
+    // Trailers only exist on FilmRooz, but playback may be on another verified source (e.g.
+    // MyMoviz for its downloads). Look the trailer up on the FilmRooz page of the same title and
+    // key trailer state to the title, not to the playback page, so switching source neither
+    // hides the trailer nor restarts it.
+    val trailerSourcePage = remember(item.serviceId, item.contentUrl, item.sourceVariants) {
+        if (item.serviceId == "filmrooz") item.contentUrl
+        else item.sourceVariants.firstOrNull {
+            it.providerId == "filmrooz" && it.item.kind == CatalogKind.MOVIE
+        }?.item?.contentUrl.orEmpty()
+    }
+    val trailerKey = item.canonicalId.ifBlank { trailerSourcePage.ifBlank { item.contentUrl } }
+    var fetchedTrailer by remember(trailerKey) { mutableStateOf("") }
+    val trailerUrl = item.trailerPageUrl.ifBlank { fetchedTrailer }
+    var trailerMounted by remember(trailerKey) { mutableStateOf(false) }
+    var trailerReady by remember(trailerKey) { mutableStateOf(false) }
+    var trailerMuted by remember(trailerKey) { mutableStateOf(true) }
+    var autoTrailer by remember(trailerKey) { mutableStateOf(true) }
+    fun stopTrailer() {
+        trailerReady = false
+        trailerMounted = false
+        trailerMuted = true
+    }
+    // The trailer replaces the full-screen backdrop (a large version of the Home preview card):
+    // it fades in only after real frames, and the poster fades out with the same curve.
+    val trailerAlpha by animateFloatAsState(
+        if (trailerReady) 1f else 0f, animationSpec = tween(700), label = "spotlightTrailer"
+    )
+    // While a trailer plays undisturbed, secondary text steps aside so the video reads as the
+    // hero; any key press or pointer movement brings it straight back.
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var immersive by remember(trailerKey) { mutableStateOf(false) }
+    LaunchedEffect(trailerReady, interactionTick) {
+        immersive = false
+        if (trailerReady) {
+            delay(6_000)
+            immersive = true
+        }
+    }
+    LaunchedEffect(trailerVisible, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
+        if (trailerVisible && trailerSourcePage.isNotBlank() && trailerUrl.isBlank()) {
+            delay(300)
+            fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
+        }
+    }
+    LaunchedEffect(trailerVisible, trailerUrl, autoTrailer) {
+        if (!trailerVisible) stopTrailer()
+        else if (trailerUrl.isNotBlank() && autoTrailer && motionEnabled) {
+            delay(700)
+            trailerMounted = true
+        }
+    }
 
-    LaunchedEffect(item.contentUrl, primaryActionReady, metadataLoading) {
+    // Keyed to the title, not the playback page: switching source must leave focus on the
+    // source button (a second press then picks the next source instead of starting playback).
+    LaunchedEffect(trailerKey, primaryActionReady, metadataLoading) {
         if (isSeries) return@LaunchedEffect
         delay(150L)
         contentVisibleState.targetState = true
@@ -158,17 +243,37 @@ fun SpotlightScreen(
         if (isSeries && primaryActionReady && !launchEpisodes) runCatching { primaryFocus.requestFocus() }
     }
 
-    val platformFocusScroll = LocalBringIntoViewSpec.current
+    // Minimal focus scrolling for films too: moving between the hero actions must not lift the
+    // page (that stopped the trailer); lower sections still scroll in as they take focus.
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl,
-        LocalBringIntoViewSpec provides if (isSeries) SeriesFocusScroll else platformFocusScroll
+        LocalBringIntoViewSpec provides SeriesFocusScroll
     ) {
         val heroArtUrl = item.backdropUrl.ifBlank { item.posterUrl }
-        val backdropModel = authenticatedPosterModel(
+        // Many catalogue titles have no landscape art, so the "backdrop" is the poster itself.
+        // Drawn sharp behind the sharp poster it reads as a doubled, ghosted image; drawn as a
+        // tiny upscaled (blurred) copy it becomes ambient colour and the poster stays the hero.
+        val posterOnlyArt = item.posterUrl.isNotBlank() &&
+            (item.backdropUrl.isBlank() || item.backdropUrl == item.posterUrl)
+        val sharpBackdropModel = authenticatedPosterModel(
             heroArtUrl, item.backdropPageUrl.ifBlank { item.contentUrl }, 960, 540
         )
+        val softBackdropModel = blurredBackdropModel(item.posterUrl, item.contentUrl)
+        val backdropModel = if (posterOnlyArt) softBackdropModel else sharpBackdropModel
 
-        Box(Modifier.fillMaxSize().background(Ink)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Ink)
+                .onPreviewKeyEvent { interactionTick++; false }
+                .pointerInput(Unit) {
+                    // Any pointer event (mouse move, click, touch) counts as interaction.
+                    awaitEachGesture {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        interactionTick++
+                    }
+                }
+        ) {
             // Background Layer
             if (heroArtUrl.isNotBlank()) {
                 // Keep the spotlight artwork alive while scrolling, but avoid a per-frame
@@ -193,20 +298,39 @@ fun SpotlightScreen(
                                 scaleY = 1.02f
                             }
                     )
+                    if (posterOnlyArt) {
+                        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.45f)))
+                    }
                     // Darken overlay when scrolled
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = alphaOverlay)))
                 }
+            }
+            // Full-screen trailer layer: sits exactly where the backdrop is, under the same
+            // gradients, so the title, metadata and actions keep their contrast. It never takes
+            // focus and is released on scroll, Back or leaving the screen.
+            if (trailerVisible && trailerMounted && trailerUrl.isNotBlank()) {
+                InlineFilmRoozTrailer(
+                    url = trailerUrl,
+                    serviceUrl = trailerServiceUrl,
+                    muted = trailerMuted,
+                    onReady = { trailerReady = true },
+                    onFailed = { autoTrailer = false; stopTrailer() },
+                    onFinished = { autoTrailer = false; stopTrailer() },
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha }
+                )
             }
             // Gradients
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(
+                        // Absolute (LTR) gradient: clear over the artwork/video on the left,
+                        // dark behind the RTL text block on the right.
                         Brush.horizontalGradient(
-                            0f to Ink.copy(alpha = 0.95f),
-                            0.55f to Ink.copy(alpha = 0.85f),
-                            0.85f to Ink.copy(alpha = 0.4f),
-                            1f to Color.Transparent
+                            0f to Color.Transparent,
+                            0.38f to Ink.copy(alpha = 0.25f),
+                            0.62f to Ink.copy(alpha = 0.82f),
+                            1f to Ink.copy(alpha = 0.95f)
                         )
                     )
             )
@@ -221,22 +345,39 @@ fun SpotlightScreen(
                         )
                     )
             )
+            // Top scrim keeps the title and facts readable on bright art; it also softens the
+            // letterbox bars some trailers carry inside the file itself.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.8f + 0.2f * trailerAlpha }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.75f),
+                            0.3f to Color.Transparent,
+                            1f to Color.Transparent
+                        )
+                    )
+            )
 
             // 3. Right side: Full height portrait poster
-            if (item.posterUrl.isNotBlank()) {
+            if (item.posterUrl.isNotBlank() && trailerAlpha < 1f) {
                 Surface(
                     modifier = Modifier
-                        .align(Alignment.CenterStart) // CenterStart in RTL means Right side
+                        .align(Alignment.CenterEnd) // End in RTL = left, opposite the text block
                         .fillMaxHeight()
                         .aspectRatio(2f / 3f)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                            alpha = 1f - trailerAlpha
+                        }
                         .drawWithContent {
                             drawContent()
                             drawRect(
                                 brush = Brush.horizontalGradient(
-                                    0f to Color.Transparent,
-                                    0.25f to Color.Black,
-                                    1f to Color.Black
+                                    0f to Color.Black,
+                                    0.72f to Color.Black,
+                                    1f to Color.Transparent
                                 ),
                                 blendMode = BlendMode.DstIn
                             )
@@ -269,26 +410,55 @@ fun SpotlightScreen(
                 // ITEM 0: HERO SECTION (Takes full height)
                 item {
                     Box(modifier = Modifier.fillParentMaxSize()) {
-                        // Back button
-                        FocusableCard(
+                        // Top bar: Back plus one glass capsule that carries every fact (score, year,
+                        // runtime, genres, dub/subtitle), so the lower block is only title, a short
+                        // synopsis and a single row of actions.
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(34.dp)
-                                .size(54.dp),
-                            shape = RoundedCornerShape(50),
-                            focusedScale = 1.08f,
-                            onClick = onBack
+                                .padding(start = 34.dp, top = 34.dp, end = 72.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "بازگشت",
-                                    modifier = Modifier.size(28.dp)
+                            FocusableCard(
+                                modifier = Modifier.size(54.dp),
+                                shape = RoundedCornerShape(50),
+                                focusedScale = 1.08f,
+                                onClick = onBack
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "بازگشت",
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                            // Title leads the page; every fact sits on one quiet line right under it.
+                            // Width stops short of the portrait poster on the left (about 360dp of
+                            // a 960dp TV frame); long titles step down in size, then ellipsize.
+                            Column(Modifier.padding(top = 2.dp).widthIn(max = 470.dp)) {
+                                val heroTitle = displayTitle(item.title, item.year)
+                                Text(
+                                    heroTitle,
+                                    color = TextPrimary,
+                                    fontSize = when {
+                                        heroTitle.length > 30 -> 26.sp
+                                        heroTitle.length > 22 -> 30.sp
+                                        else -> 34.sp
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 40.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                HeroMetaLine(item)
                             }
                         }
-
-                        // Left side Text and Buttons
+                        // Cinematic hero: artwork or trailer fills the screen and one compact block
+                        // sits bottom-right (reading start in RTL). Facts are carried by symbols —
+                        // IMDb mark, clock, dub/subtitle icons — instead of rows of labelled chips.
                         androidx.compose.animation.AnimatedVisibility(
                             visibleState = contentVisibleState,
                             enter = fadeIn(tween(800)) + slideInHorizontally(
@@ -298,186 +468,149 @@ fun SpotlightScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             Box(
-                                modifier = Modifier
+                                Modifier
                                     .fillMaxSize()
-                                    .padding(start = 72.dp, end = 64.dp, top = 42.dp, bottom = 42.dp)
+                                    .padding(start = 72.dp, end = 72.dp, top = 42.dp, bottom = 38.dp)
                             ) {
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.55f)
-                                        .fillMaxHeight()
-                                        .align(Alignment.CenterEnd) // Left side
-                                        .padding(top = 12.dp),
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth(0.72f),
                                     horizontalAlignment = Alignment.Start
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        horizontalAlignment = Alignment.Start
+                                    AnimatedVisibility(
+                                        visible = !immersive,
+                                        enter = fadeIn(tween(250)) + expandVertically(tween(250)),
+                                        exit = fadeOut(tween(400)) + shrinkVertically(tween(400))
                                     ) {
-                                        Text(
-                                            spotlightCategory(item),
-                                            color = CinemaRed,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                displayTitle(item.title,item.year),
-                                                color = TextPrimary,
-                                                fontSize = 32.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                lineHeight = 38.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Start,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            displayReleaseYear(item).takeIf { it.isNotBlank() }?.let { year ->
+                                        Column(Modifier.fillMaxWidth()) {
+                                            if (item.kind == CatalogKind.SERIES && item.episodeLabel.isNotBlank()) {
+                                                Spacer(Modifier.height(12.dp))
                                                 Text(
-                                                    year,
-                                                    color = TextPrimary,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(Color.White.copy(alpha = 0.12f))
-                                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    "آخرین انتشار  •  ${compactEpisodeLabel(item.episodeLabel)}",
+                                                    color = Color(0xFFFFC857),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                        }
-                                        Spacer(Modifier.height(16.dp))
-
-                                        MetadataChips(item)
-
-                                        // Source choice must be visible before the user enters a
-                                        // series' episode list. Keeping it inside the Hero avoids
-                                        // the old TV trap where the selector existed only below
-                                        // the fold and the primary button skipped over it.
-                                        if (visibleSources(item.sourceVariants,item.contentUrl).size > 1) {
-                                            Spacer(Modifier.height(14.dp))
-                                            SourceSelector(item, onSourceSelected)
-                                        }
-
-                                        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp)) {
-                                            Column(modifier = Modifier.fillMaxSize()) {
-                                                // Synopsis yields space before the primary action does.
-                                                Column(Modifier.weight(1f).fillMaxWidth()) {
-                                                if (item.kind == CatalogKind.SERIES && item.episodeLabel.isNotBlank()) {
-                                                    Spacer(Modifier.height(14.dp))
-                                                    Text(
-                                                        "آخرین انتشار  •  ${compactEpisodeLabel(item.episodeLabel)}",
-                                                        color = Color(0xFFFFC857),
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-
-                                                if (item.resumePosition >= 60_000L) {
-                                                    Spacer(Modifier.height(14.dp))
-                                                    val hasTrustworthyProgress =
-                                                        item.duration >= 5 * 60_000L &&
-                                                            item.resumePosition < item.duration * 0.95f
+                                            if (item.resumePosition >= 60_000L) {
+                                                Spacer(Modifier.height(12.dp))
+                                                val hasTrustworthyProgress =
+                                                    item.duration >= 5 * 60_000L &&
+                                                        item.resumePosition < item.duration * 0.95f
+                                                if (hasTrustworthyProgress) {
                                                     val progress = (item.resumePosition.toFloat() / item.duration.toFloat())
                                                         .coerceIn(0f, 1f)
-                                                    if (hasTrustworthyProgress) {
-                                                        LinearProgressIndicator(
-                                                            progress = { progress },
-                                                            color = CinemaRed,
-                                                            trackColor = Color.White.copy(alpha = 0.18f),
-                                                            modifier = Modifier
-                                                                .fillMaxWidth(0.62f)
-                                                                .height(5.dp)
-                                                                .clip(RoundedCornerShape(50))
-                                                        )
-                                                        Spacer(Modifier.height(7.dp))
-                                                    }
+                                                    LinearProgressIndicator(
+                                                        progress = { progress },
+                                                        color = CinemaRed,
+                                                        trackColor = Color.White.copy(alpha = 0.18f),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth(0.62f)
+                                                            .height(5.dp)
+                                                            .clip(RoundedCornerShape(50))
+                                                    )
+                                                    Spacer(Modifier.height(7.dp))
+                                                }
+                                                Text(
+                                                    "ادامه از ${formatDuration(item.resumePosition)}",
+                                                    color = TextSecondary,
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                            if (item.summary.isNotBlank()) {
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    item.summary,
+                                                    color = TextPrimary.copy(alpha = 0.78f),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    lineHeight = 23.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    // The action row may use the full block width;
+                                                    // the synopsis stops short of the poster.
+                                                    modifier = Modifier.fillMaxWidth(0.88f)
+                                                )
+                                            } else if (metadataLoading) {
+                                                Spacer(Modifier.height(16.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    CircularProgressIndicator(
+                                                        color = CinemaRed,
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
                                                     Text(
-                                                        "ادامه از ${formatDuration(item.resumePosition)}",
+                                                        "در حال تکمیل اطلاعات…",
                                                         color = TextSecondary,
                                                         style = MaterialTheme.typography.bodyMedium
                                                     )
                                                 }
-
-                                                if (item.summary.isNotBlank()) {
-                                                    Spacer(Modifier.height(17.dp))
-                                                    Text(
-                                                        item.summary,
-                                                        color = TextPrimary.copy(alpha = 0.90f),
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        lineHeight = 26.sp,
-                                                        maxLines = 4,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.fillMaxWidth().weight(1f,fill = false)
-                                                    )
-                                                } else if (metadataLoading) {
-                                                    Spacer(Modifier.height(16.dp))
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    ) {
-                                                        CircularProgressIndicator(
-                                                            color = CinemaRed,
-                                                            strokeWidth = 2.dp,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                        Spacer(Modifier.width(10.dp))
-                                                        Text(
-                                                            "در حال تکمیل اطلاعات…",
-                                                            color = TextSecondary,
-                                                            style = MaterialTheme.typography.bodyMedium
-                                                        )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(22.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SpotlightButton(
+                                            text = primaryLabel(item),
+                                            icon = {
+                                                Icon(
+                                                    if (item.primaryAction == SpotlightAction.SELECT_EPISODE) Icons.AutoMirrored.Filled.List else Icons.Filled.PlayArrow,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            },
+                                            primary = true,
+                                            modifier = Modifier
+                                                .focusRequester(primaryFocus)
+                                                .onGloballyPositioned {
+                                                    primaryActionReady = true
+                                                },
+                                            onClick = {
+                                                if (item.primaryAction == SpotlightAction.SELECT_EPISODE && showEpisodeNavigator) {
+                                                    coroutineScope.launch {
+                                                        listState.animateScrollToItem(1)
+                                                        episodeFocusRequest += 1
                                                     }
-                                                }
-                                                // CreditsBlock removed from hero, moved below
-                                                }
-                                                
-                                                Spacer(Modifier.height(8.dp))
-                                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                    SpotlightButton(
-                                                        text = primaryLabel(item),
-                                                        icon = {
-                                                            Icon(
-                                                                if (item.primaryAction == SpotlightAction.SELECT_EPISODE) Icons.AutoMirrored.Filled.List else Icons.Filled.PlayArrow,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(28.dp)
-                                                            )
-                                                        },
-                                                        primary = true,
-                                                        modifier = Modifier
-                                                            .focusRequester(primaryFocus)
-                                                            .onGloballyPositioned {
-                                                                primaryActionReady = true
-                                                            },
-                                                        onClick = {
-                                                            if (item.primaryAction == SpotlightAction.SELECT_EPISODE && showEpisodeNavigator) {
-                                                                coroutineScope.launch {
-                                                                    listState.animateScrollToItem(1)
-                                                                    episodeFocusRequest += 1
-                                                                }
-                                                            } else {
-                                                                onAction(item.primaryAction)
-                                                            }
-                                                        }
-                                                    )
-                                                    SpotlightButton(
-                                                        text = if (isFavorite) "در لیست من" else "افزودن به لیست",
-                                                        icon = {
-                                                            Icon(
-                                                                if (isFavorite) Icons.Filled.Check else Icons.Filled.Add,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(25.dp)
-                                                            )
-                                                        },
-                                                        onClick = onToggleFavorite
-                                                    )
+                                                } else {
+                                                    onAction(item.primaryAction)
                                                 }
                                             }
+                                        )
+                                        // The label stays «تریلر»; only the icon reflects play/pause.
+                                        if (!isSeries && trailerUrl.isNotBlank()) SpotlightButton(
+                                            text = "تریلر",
+                                            icon = {
+                                                Icon(
+                                                    if (trailerMounted) Icons.Filled.Pause else Icons.Filled.SmartDisplay,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(25.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                autoTrailer = false
+                                                if (trailerMounted) stopTrailer() else trailerMounted = true
+                                            }
+                                        )
+                                        SpotlightIconButton(
+                                            icon = if (isFavorite) Icons.Filled.Check else Icons.Filled.Add,
+                                            description = if (isFavorite) "در لیست من" else "افزودن به لیست",
+                                            onClick = onToggleFavorite
+                                        )
+                                        if (trailerReady) TrailerSoundButton(trailerMuted) { trailerMuted = !trailerMuted }
+                                        // Source choice closes the same row, after a hairline divider.
+                                        if (visibleSources(item.sourceVariants, item.contentUrl).size > 1) {
+                                            Box(
+                                                Modifier
+                                                    .padding(horizontal = 4.dp)
+                                                    .width(1.dp)
+                                                    .height(28.dp)
+                                                    .background(Color.White.copy(alpha = 0.22f))
+                                            )
+                                            SourceSelector(item, onSourceSelected)
                                         }
                                     }
                                 }
@@ -748,57 +881,104 @@ private fun PersonAvatar(person: PersonRef, role: String, contentUrl: String) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * One quiet line of facts, symbols first: IMDb mark + score, year, clock + runtime,
+ * at most two genres, then dub / subtitle icons. Country and spoken language are left out.
+ */
 @Composable
-private fun MetadataChips(item: SpotlightItem) {
-    data class Chip(val text: String, val background: Color, val foreground: Color = TextPrimary)
-
-    val neutral = Color.White.copy(alpha = 0.11f)
-    val chips = buildList {
+private fun HeroMetaLine(item: SpotlightItem) {
+    val year = displayReleaseYear(item)
+    val genres = item.genres.map { it.toPersianMetadataLabel() }.filter { it.isNotBlank() }.distinct().take(2)
+    val metaColor = TextPrimary.copy(alpha = 0.78f)
+    val metaStyle = MaterialTheme.typography.bodyMedium
+    val separator = @Composable {
+        Text("·", color = TextSecondary.copy(alpha = 0.6f), style = metaStyle, fontWeight = FontWeight.Bold)
+    }
+    // One quiet line, symbols first: IMDb mark + score · year · clock + runtime · genres,
+    // then dub/subtitle marks. Country and spoken language are intentionally left out.
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        var first = true
+        val next = @Composable { if (!first) separator(); first = false }
         item.rating.takeIf { it.isNotBlank() }?.let { rating ->
-            val numeric = rating
-                .toLatinNumberDigits()
-                .replace('٫', '.')
-                .let { Regex("""\d+(?:\.\d+)?""").find(it)?.value }
-                ?.toFloatOrNull()
-            if (!item.isIranianTitle() && numeric != null) {
-                val (label, color, foreground) = when {
-                    numeric < 5f -> Triple("ضعیف", Color(0xFF8E2430), Color(0xFFFFE8EA))
-                    numeric < 7f -> Triple("متوسط", Color(0xFFA45F00), Color(0xFFFFF0D6))
-                    numeric < 9f -> Triple("خوب", Color(0xFF087A4B), Color(0xFFE8FFF2))
-                    else -> Triple("عالی", Color(0xFFD5A514), Color(0xFF1B1500))
+            next()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (item.isIranianTitle()) {
+                    Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFF5C518), modifier = Modifier.size(16.dp))
+                } else {
+                    Text(
+                        "IMDb",
+                        color = Color.Black,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFFF5C518))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
                 }
-                add(Chip("IMDb  ★ $rating  •  $label", color, foreground))
-            } else {
-                add(Chip("★ $rating", neutral))
+                Text(rating.toLatinNumberDigits(), color = TextPrimary, style = metaStyle, fontWeight = FontWeight.Bold)
             }
         }
-        item.runtime.takeIf { it.isNotBlank() }?.let { add(Chip(it, neutral)) }
-        displayCountries(item.country).takeIf { it.isNotBlank() }?.let { add(Chip("محصول $it", neutral)) }
-        displayLanguages(item.language).takeIf { it.isNotBlank() }?.let { add(Chip("زبان $it", neutral)) }
-        if (item.hasPersianDub) {
-            add(Chip(text = "دوبله فارسی", background = Color(0xFF147A4A), foreground = Color(0xFFE8FFF2)))
+        if (year.isNotBlank()) {
+            next()
+            Text(year, color = metaColor, style = metaStyle)
         }
-        if (item.hasPersianSubtitle) {
-            add(Chip(text = "زیرنویس فارسی", background = Color(0xFF255A83), foreground = Color(0xFFE8F5FF)))
+        item.runtime.takeIf { it.isNotBlank() }?.let { runtime ->
+            next()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Filled.Schedule, contentDescription = "مدت", tint = metaColor, modifier = Modifier.size(14.dp))
+                Text(runtime, color = metaColor, style = metaStyle)
+            }
         }
-    }.distinctBy { it.text }
+        if (genres.isNotEmpty()) {
+            next()
+            Text(genres.joinToString("، "), color = metaColor, style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (item.hasPersianDub) HeroLanguageBadge(Icons.Filled.RecordVoiceOver, "دوبله", Color(0xFF147A4A))
+        if (item.hasPersianSubtitle) HeroLanguageBadge(Icons.Filled.ClosedCaption, "زیرنویس", Color(0xFF255A83))
+    }
+}
 
-    if (chips.isEmpty()) return
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-        modifier = Modifier.fillMaxWidth()
+@Composable
+private fun HeroLanguageBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.85f))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        chips.forEach { chip ->
-            Text(
-                chip.text,
-                color = chip.foreground,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(chip.background)
-                    .padding(horizontal = 13.dp, vertical = 7.dp)
-            )
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Round, icon-only secondary action (e.g. add to list); the description is read by TalkBack. */
+@Composable
+private fun SpotlightIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    FocusableCard(
+        modifier = Modifier.size(50.dp),
+        shape = RoundedCornerShape(50),
+        focusedScale = 1.08f,
+        onClick = onClick
+    ) { focused ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.18f)), RoundedCornerShape(50)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = description, tint = if (focused) Ink else Color.White, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -819,12 +999,18 @@ private fun SpotlightButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val pill = RoundedCornerShape(50)
     FocusableCard(
-        modifier = modifier.height(58.dp),
-        shape = RoundedCornerShape(16.dp),
-        focusedScale = 1.055f,
+        modifier = modifier.height(50.dp),
+        shape = pill,
+        focusedScale = 1.05f,
         onClick = onClick
     ) { focused ->
+        val content = when {
+            primary -> Color.White
+            focused -> Ink
+            else -> Color.White
+        }
         Row(
             modifier = Modifier
                 .fillMaxHeight()
@@ -832,24 +1018,22 @@ private fun SpotlightButton(
                     when {
                         primary && focused -> Color(0xFFFF2736)
                         primary -> CinemaRed
-                        focused -> Color.White.copy(alpha = 0.85f)
-                        else -> Color.White.copy(alpha = 0.08f)
+                        focused -> Color.White
+                        else -> Color.White.copy(alpha = 0.12f)
                     },
-                    RoundedCornerShape(50)
+                    pill
                 )
-                .padding(horizontal = 26.dp),
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = if (primary || focused) 0f else 0.18f)), pill)
+                .padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CompositionLocalProvider(
-                androidx.compose.material3.LocalContentColor provides
-                    if (primary && focused) Color.White else if (primary) Color.White else if (focused) Ink else Color.White
-            ) {
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides content) {
                 icon()
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text,
-                    color = if (primary && focused) Color.White else if (primary) Color.White else if (focused) Ink else Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    color = content,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -857,57 +1041,53 @@ private fun SpotlightButton(
     }
 }
 
-/** Compact TV-first source choice; it appears only for a verified canonical duplicate. */
+/**
+ * Compact TV-first source choice; it appears only for a verified canonical duplicate.
+ * One pill at the end of the action row names the current provider; each press moves to the
+ * next one. A row of one pill per provider did not fit beside Watch/Trailer/List/Sound and
+ * the last provider was squeezed into a vertical strip.
+ */
 @Composable
 private fun SourceSelector(
     item: SpotlightItem,
     onSourceSelected: (SourceVariant) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .background(Ink.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
-            .then(
-                Modifier.border(
-                    BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    RoundedCornerShape(24.dp)
-                )
+    val sources = visibleSources(item.sourceVariants, item.contentUrl)
+    if (sources.isEmpty()) return
+    val current = sources.indexOfFirst {
+        ContentMetadataPolicy.isSameTopLevelPage(item.contentUrl, it.item.contentUrl)
+    }.coerceAtLeast(0)
+    val source = sources[current]
+    val pill = RoundedCornerShape(50)
+    FocusableCard(
+        modifier = Modifier.height(50.dp),
+        shape = pill,
+        focusedScale = 1.05f,
+        onClick = { onSourceSelected(sources[(current + 1) % sources.size]) }
+    ) { focused ->
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f), pill)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.18f)), pill)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Filled.SwapHoriz,
+                contentDescription = "تغییر منبع",
+                tint = if (focused) Ink else TextSecondary,
+                modifier = Modifier.size(20.dp)
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            "منبع تماشا",
-            color = TextPrimary,
-            style = MaterialTheme.typography.labelLarge
-        )
-        visibleSources(item.sourceVariants,item.contentUrl).forEach { source ->
-            val selected = ContentMetadataPolicy.isSameTopLevelPage(
-                item.contentUrl,
-                source.item.contentUrl
+            Text(
+                source.providerName.ifBlank { source.providerId },
+                color = if (focused) Ink else Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
             )
-            FocusableCard(
-                shape = RoundedCornerShape(50),
-                focusedScale = 1.04f,
-                onClick = { onSourceSelected(source) }
-            ) { focused ->
-                Text(
-                    source.providerName.ifBlank { source.providerId },
-                    color = if (selected || focused) Color.White else TextSecondary,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier
-                        .background(
-                            when {
-                                focused -> CinemaRed
-                                selected -> CinemaRed.copy(alpha = 0.62f)
-                                else -> Color.White.copy(alpha = 0.08f)
-                            },
-                            RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                )
-            }
         }
     }
 }

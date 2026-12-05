@@ -37,6 +37,7 @@ import com.amin.tvos.browser.CatalogBackgroundSync
 import com.amin.tvos.ui.home.HomeScreen
 import com.amin.tvos.ui.home.HomeViewModel
 import com.amin.tvos.ui.home.CatalogLibraryScreen
+import com.amin.tvos.ui.home.HomePreviewBinding
 import com.amin.tvos.ui.home.JourneyScreen
 import com.amin.tvos.ui.spotlight.SpotlightActivity
 import com.amin.tvos.data.model.SpotlightItem
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
                         }
                         var libraryTitle by remember { mutableStateOf("کتابخانه") }
                         var libraryServices by remember { mutableStateOf<Set<String>>(emptySet()) }
+                        var libraryPreview by remember { mutableStateOf<HomePreviewBinding?>(null) }
                         var libraryOpenHandler by remember {
                             mutableStateOf<(CatalogItem) -> Unit>({})
                         }
@@ -182,11 +184,12 @@ class MainActivity : ComponentActivity() {
                                     onOpenGenreArchive = { category -> startActivity(
                                         com.amin.tvos.ui.home.GenreArchiveActivity.intent(this@MainActivity, category)) },
                                     onOpenJourney = { marvel -> navController.navigate(if (marvel) "marvel" else "marathon") },
-                                    onOpenLibrary = { title, itemsSelector, openItem, services ->
+                                    onOpenLibrary = { title, itemsSelector, openItem, services, preview ->
                                         libraryTitle = title
                                         libraryItemsSelector = itemsSelector
                                         libraryServices = services
                                         libraryOpenHandler = openItem
+                                        libraryPreview = preview
                                         navController.navigate("library")
                                     },
                                     onRefreshCatalog = { serviceId ->
@@ -225,7 +228,8 @@ class MainActivity : ComponentActivity() {
                                         if (remaining == 0) onFinished()
                                     },
                                     onBack = { navController.popBackStack() },
-                                    onOpen = libraryOpenHandler
+                                    onOpen = libraryOpenHandler,
+                                    quickPreview = libraryPreview
                                 )
                             }
                             composable("settings") {

@@ -80,6 +80,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
         allowPlayback = nativeMute
         var finished = false
         var loading = false
+        var retried = false
         fun fail() {
             if (finished || released) return
             finished = true
@@ -93,6 +94,16 @@ private class TrailerWebView(context: Context) : WebView(context) {
                 if (attempts++ >= 18) { fail(); return }
                 evaluateJavascript(trailerScript(muted, allowPlayback)) { raw ->
                     if (released || finished) return@evaluateJavascript
+                    if (raw == "\"error\"") {
+                        if (retried) fail() else {
+                            // JW sometimes fails during startup; retry this exact verified page once.
+                            retried = true
+                            loading = false
+                            attempts = 0
+                            postDelayed({ if (!released && !finished) reload() }, 400L)
+                        }
+                        return@evaluateJavascript
+                    }
                     if (raw != "\"waiting\"") {
                         playerInitialized = true
                         if (!allowPlayback) {
@@ -210,10 +221,26 @@ private fun trailerScript(muted: Boolean, play: Boolean) = """
         video.defaultMuted = $muted;
         video.muted = $muted;
         video.playsInline = true;
+        if (jw && jw.getQualityLevels && jw.setCurrentQuality && !window.__aminemaQuality) {
+          // The provider defaults to its lowest (240p) file. Pick the best visible quality
+          // up to 720p from the player's own menu, exactly like choosing it by hand. Only
+          // the menu labels are read; no media address is inspected or stored.
+          var levels = jw.getQualityLevels() || [];
+          if (levels.length) {
+            window.__aminemaQuality = true;
+            var pick = -1, pickHeight = 0;
+            for (var i = 0; i < levels.length; i++) {
+              var h = parseInt(levels[i].height || levels[i].label, 10) || 0;
+              if (h <= 720 && h > pickHeight) { pick = i; pickHeight = h; }
+            }
+            if (pick >= 0 && (!jw.getCurrentQuality || jw.getCurrentQuality() !== pick)) jw.setCurrentQuality(pick);
+          }
+        }
+        var state = jw && jw.getState ? jw.getState() : '';
+        if (state === 'error' || video.error) return 'error';
         if ($play && !video.ended) {
           // JW remains idle when only the underlying HTML5 element is asked to play;
           // initiate the same ordinary playback as the provider's Play control.
-          var state = jw && jw.getState ? jw.getState() : '';
           if (jw && jw.play && (state === 'idle' || state === 'paused')) jw.play(true);
           else if (!jw && video.paused) {
             var start = video.play();

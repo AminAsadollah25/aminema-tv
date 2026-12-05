@@ -13,6 +13,23 @@ internal object FilmRoozPromoPolicy {
             uri.rawQuery == null && uri.rawFragment == null && page.matches(uri.rawPath)
         }?.toString()
 
+    fun titlePage(raw: String, serviceUrl: String): String? =
+        sameOrigin(raw, serviceUrl)?.takeIf { uri ->
+            uri.rawQuery == null && uri.rawFragment == null && film.matches(uri.rawPath)
+        }?.toString()
+
+    private val anchorHref = Regex("""<a\b[^>]*?\shref\s*=\s*(['"])([^'"]+)\1""", RegexOption.IGNORE_CASE)
+
+    fun findTrailerPage(html: String, pageUrl: String, serviceUrl: String): String? {
+        val base = parse(pageUrl) ?: return null
+        if (titlePage(pageUrl, serviceUrl) == null) return null
+        return anchorHref.findAll(html)
+            .map { it.groupValues[2] }
+            .filter { it.contains("/trailer/play/") }
+            .mapNotNull { raw -> runCatching { base.resolve(raw).toString() }.getOrNull() }
+            .firstNotNullOfOrNull { trailerUrl(it, serviceUrl) }
+    }
+
     fun filmKey(url: String): String? = parse(url)?.let { uri ->
         val id = film.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return@let null
         uri.host?.lowercase()?.let { "$it:$id" }

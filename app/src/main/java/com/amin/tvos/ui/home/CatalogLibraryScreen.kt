@@ -13,11 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +30,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,9 @@ import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class LibraryTypeFilter(val label: String) {
     ALL("همه"),
@@ -101,7 +107,7 @@ private enum class LibraryViewMode {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CatalogLibraryScreen(
+internal fun CatalogLibraryScreen(
     title: String,
     itemsProvider: () -> List<CatalogItem>,
     catalogRevision: List<CatalogSection>,
@@ -111,8 +117,13 @@ fun CatalogLibraryScreen(
     onLoadMore: (Int, () -> Unit) -> Unit,
     onBack: () -> Unit,
     onOpen: (CatalogItem) -> Unit,
-    catalogReady: Boolean = true
+    catalogReady: Boolean = true,
+    quickPreview: HomePreviewBinding? = null
 ) {
+    val previewState = remember { HomeRailPreviewState() }
+    val preview = remember(quickPreview) { quickPreview?.copy(state = previewState) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    HomeRailPreviewEffects(previewState, lifecycle == Lifecycle.State.RESUMED)
     // A focus/filter recomposition must not re-merge the entire archive. Resolve one
     // immutable snapshot per catalogue revision, away from the TV's drawing thread.
     val resolvedItems by androidx.compose.runtime.produceState<List<CatalogItem>?>(
@@ -134,6 +145,10 @@ fun CatalogLibraryScreen(
     var genreFilter by remember { mutableStateOf(ALL_GENRES) }
     var sort by remember { mutableStateOf(LibrarySort.ORIGINAL) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.GRID) }
+    // At 1080p the filter rows leave less room than one full grid row (poster + title).
+    // They fold away once the remote enters the grid and return only when focus reaches the
+    // header again. A mouse/touch click that merely clears focus must not move the layout.
+    var gridFocused by remember { mutableStateOf(false) }
     var visibleCount by remember { mutableStateOf(PAGE_SIZE) }
     val loadedPageLimit = catalogRevision
         .filter { it.serviceId in providerIds }
@@ -201,7 +216,7 @@ fun CatalogLibraryScreen(
             }
             .toList()
     }
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyListState()
     val listState = rememberLazyListState()
     val filterKey = listOf(typeFilter, languageFilter, genreFilter, sort, viewMode)
     LaunchedEffect(filterKey) {
@@ -227,6 +242,9 @@ fun CatalogLibraryScreen(
     val displayedItems = remember(visibleItems, visibleCount) {
         visibleItems.take(visibleCount)
     }
+    val viewport = LocalConfiguration.current.screenWidthDp
+    val columns = ((viewport - 76) / 200).coerceAtLeast(1)
+    val gridRows = remember(displayedItems, columns) { displayedItems.chunked(columns) }
     val hasMoreItems = displayedItems.size < visibleItems.size
 
     fun requestMore() {
@@ -250,12 +268,12 @@ fun CatalogLibraryScreen(
         }
     }
 
-    LaunchedEffect(gridState, displayedItems.size, visibleItems.size, viewMode, isRefreshing, resolvedItems == null) {
+    LaunchedEffect(gridState, gridRows.size, displayedItems.size, visibleItems.size, viewMode, isRefreshing, resolvedItems == null) {
         if (viewMode != LibraryViewMode.GRID) return@LaunchedEffect
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
             .filter { lastIndex ->
-                lastIndex >= 0 && lastIndex >= displayedItems.lastIndex - LOAD_AHEAD
+                lastIndex >= 0 && lastIndex >= gridRows.lastIndex - LOAD_AHEAD / columns
             }
             .collectLatest {
                 requestMore()
@@ -277,11 +295,13 @@ fun CatalogLibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Ink)
+            .trackRailPreviewPointer(previewState)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .onFocusChanged { if (it.hasFocus) gridFocused = false }
                 .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 16.dp)
         ) {
             FocusableCard(
@@ -348,6 +368,8 @@ fun CatalogLibraryScreen(
             }
         }
 
+        AnimatedVisibility(visible = !(gridFocused && viewMode == LibraryViewMode.GRID)) {
+        Column(Modifier.onFocusChanged { if (it.hasFocus) gridFocused = false }) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -393,6 +415,8 @@ fun CatalogLibraryScreen(
                 modifier = Modifier.weight(1.35f)
             )
         }
+        }
+        }
 
         if (!allowRemoteLoading) {
             Text("انتخاب از آرشیو ذخیره‌شده · بدون دریافت خودکار صفحات سایت",
@@ -412,28 +436,42 @@ fun CatalogLibraryScreen(
             }
         } else {
             if (viewMode == LibraryViewMode.GRID) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 180.dp),
+                // Minimal focus scrolling: the TV pivot would push an opened card's top under the
+                // header as soon as one of its buttons takes focus.
+                CompositionLocalProvider(LocalBringIntoViewSpec provides ArchiveGridFocusScroll) {
+                LazyColumn(
                     state = gridState,
-                    contentPadding = PaddingValues(48.dp, 22.dp, 48.dp, 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(26.dp),
-                    modifier = Modifier.fillMaxSize()
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) gridFocused = true }
                 ) {
-                    items(
-                        items = displayedItems,
-                        key = { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
-                    ) { item ->
-                        CatalogCard(item = item, onClick = { onOpen(item) })
-                    }
-                    if (hasMoreItems || isLoadingMore || (allowRemoteLoading && !noMoreItems && loadedPageLimit < MAX_PAGE_LIMIT)) {
-                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                            LoadingMoreLabel(
-                                loading = isLoadingMore,
-                                onClick = ::requestMore
-                            )
+                    columnItems(items = gridRows, key = { ContentMetadataPolicy.canonicalContentUrl(it.first().contentUrl) }) { row ->
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            columnItems(row, key = { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }) { item ->
+                                // The opened card takes the full height of its portrait neighbours
+                                // (poster + title), so the row keeps one clean bottom edge.
+                                QuickPreviewSlot(item, preview, 180.dp, 280.dp, reserveHeight = false,
+                                    revealWhole = true) { target ->
+                                    CatalogCard(item = item, modifier = target, onClick = {
+                                        previewState.dismiss()
+                                        onOpen(item)
+                                    })
+                                }
+                            }
                         }
                     }
+                    if (hasMoreItems || isLoadingMore || (allowRemoteLoading && !noMoreItems && loadedPageLimit < MAX_PAGE_LIMIT)) {
+                        item {
+                            Box(Modifier.padding(horizontal = 48.dp)) {
+                                LoadingMoreLabel(loading = isLoadingMore, onClick = ::requestMore)
+                            }
+                        }
+                    }
+                }
                 }
             } else {
                 LazyColumn(
@@ -446,7 +484,13 @@ fun CatalogLibraryScreen(
                         items = displayedItems,
                         key = { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
                     ) { item ->
-                        CatalogListItem(item = item, onClick = { onOpen(item) })
+                        QuickPreviewSlot(item, preview, (viewport - 96).coerceAtLeast(1).dp, 216.dp,
+                            reserveHeight = false, fullWidth = true) { target ->
+                            CatalogListItem(item = item, modifier = target, onClick = {
+                                previewState.dismiss()
+                                onOpen(item)
+                            })
+                        }
                     }
                     if (hasMoreItems || isLoadingMore || (allowRemoteLoading && !noMoreItems && loadedPageLimit < MAX_PAGE_LIMIT)) {
                         item {
@@ -491,10 +535,10 @@ private fun LoadingMoreLabel(loading: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CatalogListItem(item: CatalogItem, onClick: () -> Unit) {
+private fun CatalogListItem(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl)
     FocusableCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         focusedScale = 1.015f,
         onClick = onClick
@@ -674,3 +718,14 @@ private const val LOAD_AHEAD = 5
 private const val DEFAULT_PAGE_LIMIT = 4
 private const val PAGE_STEP = 4
 private const val MAX_PAGE_LIMIT = 200
+
+@OptIn(ExperimentalFoundationApi::class)
+private object ArchiveGridFocusScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        when {
+            offset < 0 && offset + size > containerSize -> 0f
+            offset < 0 -> offset
+            offset + size > containerSize -> offset + size - containerSize
+            else -> 0f
+        }
+}

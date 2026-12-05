@@ -83,6 +83,7 @@ class SpotlightActivity : ComponentActivity() {
                     isFavorite = isFavorite,
                     metadataLoading = metadataLoading,
                     showEpisodeNavigator = showEpisodeNavigator,
+                    trailerServiceUrl = app.servicesRepository.findById("filmrooz")?.url.orEmpty(),
                     startAtEpisodes = intent.getBooleanExtra(EXTRA_START_AT_EPISODES, false),
                     fullScreenEpisodeContent = VERTICAL_EPISODE_PANEL,
                     onBack = { finish() },

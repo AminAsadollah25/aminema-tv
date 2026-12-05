@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.26.0/code73 — تریلر و صفحهٔ اطلاعات تازه
+
+دامنه و حدود: `RELEASE_NOTES_0.26.0.md`، `TEST_REPORT_0.26.0.md` و بخش آغازین `ENGINEERING-HANDOFF-FA.md`. انتشار را در [GitHub Releases](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.26.0) تطبیق دهید. مرحلهٔ بعد بازخورد باکس واقعی (کنترل و موس) است، بدون تغییر در نشست‌های موجود.
+
 ## 0.25.2/code72 — پیش‌نمایش سینمایی Home
 
 دامنه و حدود: `RELEASE_NOTES_0.25.2.md`، `TEST_REPORT_0.25.2.md` و بخش آغازین `ENGINEERING-HANDOFF-FA.md`. انتشار این نسخه را در [GitHub Releases](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.25.2) تطبیق دهید؛ بخش‌های پایین تاریخچه‌اند. مرحلهٔ بعد بازخورد باکس واقعی است، بدون تغییر در نشست‌های موجود.

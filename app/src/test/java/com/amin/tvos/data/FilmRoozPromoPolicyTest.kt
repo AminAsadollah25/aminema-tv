@@ -37,4 +37,17 @@ class FilmRoozPromoPolicyTest {
         assertNull(FilmRoozPromoPolicy.backdropUrl("${source}img/240-42/logo.png", source))
         assertNull(FilmRoozPromoPolicy.backdropUrl("https://mirror.example/img/1504-846/banner.jpg", source))
     }
+
+    @Test fun findsAnOrdinaryRelativeTrailerWithoutAcceptingMediaFilesOrOtherOrigins() {
+        val html = """
+            <a href="https://mirror.example/trailer/play/4/wrong/">other</a>
+            <a href="/play/expiring/video.mp4">video</a>
+            <a data-href="/trailer/play/12/not-a-link/">unpublished</a>
+            <a href='/trailer/play/42/official-trailer/'>سایر تریلر ها</a>
+        """.trimIndent()
+        val filmPage = "${source}post/film/123/name/"
+        assertEquals("${source}trailer/play/42/official-trailer/", FilmRoozPromoPolicy.findTrailerPage(html, filmPage, source))
+        assertNull(FilmRoozPromoPolicy.findTrailerPage(html, "${source}post/series/123/name/", source))
+        assertNull(FilmRoozPromoPolicy.findTrailerPage(html, "https://mirror.example/post/film/123/name/", source))
+    }
 }
