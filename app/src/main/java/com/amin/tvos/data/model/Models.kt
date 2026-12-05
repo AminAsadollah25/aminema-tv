@@ -89,7 +89,9 @@ data class LiveChannel(
     val countryCode: String = "",
     val languageCode: String = "",
     /** Open the official page externally; do not auto-start or probe. */
-    val manualPage: Boolean = false
+    val manualPage: Boolean = false,
+    /** Explicitly curated public HLS route, played natively without WebView credentials. */
+    val publicHls: Boolean = false
 )
 
 /**

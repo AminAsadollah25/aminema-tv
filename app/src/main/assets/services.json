@@ -195,6 +195,188 @@
     "resumeButtonTextPatterns": []
   },
   {
+    "id": "iptv-org-curated",
+    "name": "کانال‌های منتخب",
+    "url": "https://iptv-org.github.io",
+    "sourceLabel": "IPTV-org",
+    "type": "LIVE_TV",
+    "showOnHome": false,
+    "liveTv": {
+      "channels": [
+        {
+          "id": "nbc-news-now",
+          "name": "NBC News NOW",
+          "path": "https://d1si3n1st4nkgb.cloudfront.net/10502/88896001/hls/master.m3u8?ads.xumo_channelId=88896001",
+          "logoUrl": "https://i.imgur.com/JZt2qh5.png",
+          "category": "news",
+          "countryCode": "US",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "abc-news-live-1",
+          "name": "ABC News Live 1",
+          "path": "https://abcnews-livestreams.akamaized.net/out/v1/42a9b78d0a1f4b6599bbdfb1ae512bc4/abcn-live-01-cmaf-manifest/abcn-live-01-index.m3u8",
+          "logoUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/63/ABC_News_Live_logo_2021.svg/960px-ABC_News_Live_logo_2021.svg.png",
+          "category": "news",
+          "countryCode": "US",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "scripps-news",
+          "name": "Scripps News",
+          "path": "https://aka-live1050.delivery.roku.com/a48b72c9-5755-4ede-9dac-9e51e4ca5cc8/t2-origin/out/v1/live.m3u8",
+          "logoUrl": "https://i.imgur.com/W0Jvi5o.png",
+          "category": "news",
+          "countryCode": "US",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "unbeaten",
+          "name": "Unbeaten",
+          "path": "https://d1t5afz6qed3xk.cloudfront.net/Unbeaten.m3u8",
+          "logoUrl": "https://i.imgur.com/LmkNt3v.png",
+          "category": "sport",
+          "countryCode": "US",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "moviesphere",
+          "name": "MovieSphere by Lionsgate",
+          "path": "https://amg00353-lionsgatestudio-moviesphere-xumo-zh5u0.amagi.tv/playlist.m3u8",
+          "logoUrl": "https://i.imgur.com/h1ejU90.png",
+          "category": "movies",
+          "countryCode": "US",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "omroep-brabant",
+          "name": "Omroep Brabant",
+          "path": "https://d3slqp9xhts6qb.cloudfront.net/live/omroepbrabant/tv/index.m3u8",
+          "logoUrl": "https://i.imgur.com/KLYsKKC.png",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "publicHls": true
+        },
+        {
+          "id": "omroep-gelderland",
+          "name": "Omroep Gelderland",
+          "path": "https://d2od87akyl46nm.cloudfront.net/live/omroepgelderland/tvgelderland-hls/index.m3u8",
+          "logoUrl": "https://i.imgur.com/G08hKit.png",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "publicHls": true
+        },
+        {
+          "id": "rtv-utrecht",
+          "name": "RTV Utrecht",
+          "path": "https://d18rwjdhpr8dcw.cloudfront.net/live/rtvutrecht/rtvutrecht/index.m3u8",
+          "logoUrl": "https://i.imgur.com/nrvs30l.png",
+          "category": "world_general",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "publicHls": true
+        },
+        {
+          "id": "qmusic",
+          "name": "Qmusic",
+          "path": "https://stream.qmusic.nl/qmusic/videohls.m3u8",
+          "logoUrl": "https://i.imgur.com/fMTuqDu.png",
+          "category": "music",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "publicHls": true
+        },
+        {
+          "id": "radio-538",
+          "name": "Radio 538",
+          "path": "https://radio538.prd1.talpatvcdn.nl/22e9bbf9616547d7bc162c993009c533/index.m3u8",
+          "logoUrl": "https://i.imgur.com/sd7BX9H.png",
+          "category": "music",
+          "countryCode": "NL",
+          "languageCode": "nl",
+          "publicHls": true
+        },
+        {
+          "id": "red-bull-tv",
+          "name": "Red Bull TV",
+          "path": "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
+          "logoUrl": "https://images.pluto.tv/channels/5e7cb84a172a0f0007da69e4/colorLogoPNG.png",
+          "category": "sport",
+          "countryCode": "AT",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "sportitalia-solocalcio",
+          "name": "Sportitalia Solocalcio",
+          "path": "https://distribution.sportitalialive.it/sportitalia/sisolocalcio_abr/playlist.m3u8",
+          "logoUrl": "https://i.imgur.com/hu56Ya5.png",
+          "category": "sport",
+          "countryCode": "IT",
+          "languageCode": "it",
+          "publicHls": true
+        },
+        {
+          "id": "kiss-kiss-tv",
+          "name": "Kiss Kiss TV",
+          "path": "https://58f12ffd2447a.streamlock.net/KKMulti/livestream/playlist.m3u8",
+          "logoUrl": "https://i.imgur.com/ja6c2YZ.png",
+          "category": "music",
+          "countryCode": "IT",
+          "languageCode": "it",
+          "publicHls": true
+        },
+        {
+          "id": "stingray-classica",
+          "name": "Stingray Classica",
+          "path": "https://lotus.stingray.com/manifest/classica-cla008-montreal/samsungtvplus/master.m3u8",
+          "logoUrl": "https://i.imgur.com/nh1k5RC.png",
+          "category": "music",
+          "countryCode": "CA",
+          "languageCode": "en",
+          "publicHls": true
+        },
+        {
+          "id": "deluxe-music",
+          "name": "Deluxe Music",
+          "path": "https://sdn-global-live-streaming-packager-cache.3qsdn.com/13456/13456_264_live.m3u8",
+          "logoUrl": "https://i.imgur.com/HimuPPb.png",
+          "category": "music",
+          "countryCode": "DE",
+          "languageCode": "de",
+          "publicHls": true
+        },
+        {
+          "id": "sony-one-hits-action",
+          "name": "Sony One Hits Action",
+          "path": "https://5098a8b860504a3690fd2e7c0a18d68f.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-817-FR-SONYONEHITSACTION-LG_FR/playlist.m3u8",
+          "logoUrl": "https://i.imgur.com/pXsZEsR.png",
+          "category": "movies",
+          "countryCode": "FR",
+          "languageCode": "fr",
+          "publicHls": true
+        },
+        {
+          "id": "sony-one-hits-comedie",
+          "name": "Sony One Hits Comédie",
+          "path": "https://7aa9671895264ec9a384dfed1b992171.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-818-FR-SONYONEHITSCOMDIE-LG_FR/playlist.m3u8",
+          "logoUrl": "https://i.imgur.com/8sHuxxS.png",
+          "category": "movies",
+          "countryCode": "FR",
+          "languageCode": "fr",
+          "publicHls": true
+        }
+      ]
+    }
+  },
+  {
     "id": "cbs-news-live",
     "name": "CBS News",
     "url": "https://www.cbsnews.com",

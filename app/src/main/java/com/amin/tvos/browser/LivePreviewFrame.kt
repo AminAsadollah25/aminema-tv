@@ -141,6 +141,13 @@ internal class LivePreviewFrame(
         updateVisibility()
     }
 
+    fun markInterrupted() {
+        playing = false
+        status.text = "پخش آماده نیست"
+        status.setTextColor(LiveGuideStyle.Secondary)
+        updateVisibility()
+    }
+
     fun focusMonitor(): Boolean = hasStation && !expanded && expandButton.requestFocusFromTouch()
 
     fun expand(): Boolean {

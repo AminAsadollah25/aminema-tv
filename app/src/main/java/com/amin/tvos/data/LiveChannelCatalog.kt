@@ -4,6 +4,15 @@ import com.amin.tvos.data.model.LiveChannel
 import com.amin.tvos.data.model.LiveChannelHealth
 import com.amin.tvos.data.model.LiveHealthStatus
 import com.amin.tvos.data.model.StreamingService
+import java.net.URI
+
+internal const val CURATED_IPTV_PROVIDER = "iptv-org-curated"
+
+internal fun isCuratedPublicLiveRoute(source: LiveChannelSource, url: URI): Boolean =
+    source.service.id == CURATED_IPTV_PROVIDER && source.channel.publicHls &&
+        url.scheme.equals("https", ignoreCase = true) && !url.host.isNullOrBlank() &&
+        url.rawUserInfo == null && (url.port == -1 || url.port == 443) &&
+        url.path.orEmpty().endsWith(".m3u8", ignoreCase = true)
 
 /** A channel together with the provider page that owns it. */
 data class LiveChannelSource(
@@ -29,13 +38,31 @@ data class LiveStation(val id: String, val routes: List<LiveChannelSource>) {
     }
 }
 
+internal enum class LiveStationStatus { PLAYED, FAILED, UNTESTED, UNCERTAIN }
+
+/** A failed mirror is not a failed station; every available route must have failed. */
+internal fun liveStationStatus(station: LiveStation, health: Map<String, LiveChannelHealth>): LiveStationStatus {
+    val readings = station.routes.map { route -> health[liveChannelKey(route)].takeUnless { route.channel.manualPage } }
+    val latest = readings.filterNotNull().maxWithOrNull(compareBy<LiveChannelHealth> {
+        maxOf(it.checkedAt, it.lastAttemptAt)
+    }.thenBy { if (it.status == LiveHealthStatus.ACTIVE) 1 else 0 })
+    return when {
+        latest?.status == LiveHealthStatus.ACTIVE -> LiveStationStatus.PLAYED
+        readings.isNotEmpty() && readings.all { it?.isDefinitiveFailure == true } -> LiveStationStatus.FAILED
+        readings.any { it != null } -> LiveStationStatus.UNCERTAIN
+        else -> LiveStationStatus.UNTESTED
+    }
+}
+
 private val verifiedGemRoutes = setOf("gem-series", "gem-series-plus", "gem-river", "gem-rubix")
 
 fun liveStations(sources: List<LiveChannelSource>, health: Map<String, LiveChannelHealth>): List<LiveStation> =
     sources.distinctBy(::liveChannelKey).groupBy { source ->
         val slug = source.channel.id.removePrefix("${source.service.id}-")
         // Explicit identities from both directories, not a fuzzy match on the name.
-        if (source.service.id in setOf("parsatv", "babaktv") && slug in verifiedGemRoutes) "gem:$slug"
+        if (liveChannelKey(source) in setOf("babaktv:babaktv-moviesphere-lionsgate", "$CURATED_IPTV_PROVIDER:moviesphere")) {
+            "station:moviesphere"
+        } else if (source.service.id in setOf("parsatv", "babaktv") && slug in verifiedGemRoutes) "gem:$slug"
         else liveChannelKey(source)
     }.map { (id, routes) ->
         LiveStation(id, routes.sortedWith(compareByDescending<LiveChannelSource> {
@@ -88,6 +115,7 @@ private fun healthRank(status: LiveHealthStatus?): Int = when (status) {
 private fun providerRank(id: String): Int = when (id) {
     "parsiflix" -> 3
     "parsatv" -> 2
+    CURATED_IPTV_PROVIDER -> 2
     "babaktv" -> 1
     else -> 0
 }

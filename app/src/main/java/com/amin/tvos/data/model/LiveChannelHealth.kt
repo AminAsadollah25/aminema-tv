@@ -15,5 +15,9 @@ data class LiveChannelHealth(
     val status: LiveHealthStatus = LiveHealthStatus.UNKNOWN,
     val checkedAt: Long = 0L,
     // An inconclusive attempt must not change the timestamp of the last success.
-    val lastAttemptAt: Long = 0L
-)
+    val lastAttemptAt: Long = 0L,
+    // Legacy INACTIVE values also represented timeouts. Only explicit failures may be shown in red.
+    val definitiveFailure: Boolean = false
+) {
+    val isDefinitiveFailure: Boolean get() = status == LiveHealthStatus.INACTIVE && definitiveFailure
+}

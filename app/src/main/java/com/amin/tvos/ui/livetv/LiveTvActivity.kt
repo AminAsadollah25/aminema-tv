@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -63,15 +64,18 @@ import com.amin.tvos.data.LiveChannelCategory
 import com.amin.tvos.data.LiveChannelScope
 import com.amin.tvos.data.LiveChannelSource
 import com.amin.tvos.data.LiveStation
-import com.amin.tvos.data.isLiveActive
-import com.amin.tvos.data.liveChannelKey
+import com.amin.tvos.data.LiveStationStatus
+import com.amin.tvos.data.isCuratedPublicLiveRoute
+import com.amin.tvos.data.liveStationStatus
 import com.amin.tvos.data.liveChannelMatchesScope
 import com.amin.tvos.data.liveChannelSections
 import com.amin.tvos.data.liveChannelSources
+import com.amin.tvos.data.liveHealthIsFresh
 import com.amin.tvos.data.liveStations
 import com.amin.tvos.data.localizedLiveName
 import com.amin.tvos.data.model.LiveHealthStatus
 import com.amin.tvos.ui.theme.AminTvTheme
+import kotlinx.coroutines.delay
 import java.net.URI
 
 class LiveTvActivity : BrowserActivity() {
@@ -110,7 +114,7 @@ class LiveTvActivity : BrowserActivity() {
             openRoute(station.primary)
             return
         }
-        if (selectedStationId == station.id) {
+        if (selectedStationId == station.id && hasConfirmedLivePlayback()) {
             focusLiveMonitor()
             return
         }
@@ -122,7 +126,9 @@ class LiveTvActivity : BrowserActivity() {
     private fun openRoute(source: LiveChannelSource): Boolean {
         val url = runCatching { URI(source.service.url).resolve(source.channel.path) }.getOrNull()
             ?: return false
-        if (!url.scheme.equals("https", ignoreCase = true) || url.host.isNullOrBlank()) {
+        if (!url.scheme.equals("https", ignoreCase = true) || url.host.isNullOrBlank() ||
+            (source.channel.publicHls && !isCuratedPublicLiveRoute(source, url))
+        ) {
             Toast.makeText(this, "آدرس امن این شبکه در دسترس نیست.", Toast.LENGTH_SHORT).show()
             return false
         }
@@ -149,6 +155,21 @@ class LiveTvActivity : BrowserActivity() {
     private fun ChannelGuide() {
         val services by app.servicesRepository.services.collectAsState()
         val health by app.liveChannelHealthCoordinator.health.collectAsState()
+        var healthClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(15_000)
+                healthClock = System.currentTimeMillis()
+            }
+        }
+        // The small delay does not make a newly recorded result look like a future timestamp.
+        val now = remember(health, healthClock) { maxOf(healthClock, System.currentTimeMillis()) }
+        val freshHealth = remember(health, now) {
+            health.mapValues { (_, reading) ->
+                if (liveHealthIsFresh(reading, now)) reading
+                else reading.copy(status = LiveHealthStatus.UNKNOWN, definitiveFailure = false)
+            }
+        }
         var scope by rememberSaveable { mutableStateOf(LiveChannelScope.IRAN_FA) }
         var category by rememberSaveable { mutableStateOf<String?>(null) }
         var confirmedOnly by rememberSaveable { mutableStateOf(false) }
@@ -156,14 +177,14 @@ class LiveTvActivity : BrowserActivity() {
         var showCategories by remember { mutableStateOf(false) }
         val firstFocus = remember { FocusRequester() }
         val sources = remember(services) { liveChannelSources(services) }
-        val stations = remember(sources, health) { liveStations(sources, health) }
+        val stations = remember(sources, freshHealth) { liveStations(sources, freshHealth) }
         val scoped = remember(stations, scope) { stations.filter { liveChannelMatchesScope(it.primary, scope) } }
         val sections = remember(scoped, scope) { liveChannelSections(scoped, scope) }
-        val shown = remember(sections, category, confirmedOnly, health) {
+        val shown = remember(sections, category, confirmedOnly, freshHealth, selectedStationId) {
             sections.mapNotNull { section ->
                 if (category != null && category != section.category.id) return@mapNotNull null
                 val filtered = if (confirmedOnly) section.stations.filter { station ->
-                    station.routes.any { isLiveActive(it, health) }
+                    station.id == selectedStationId || liveStationStatus(station, freshHealth) == LiveStationStatus.PLAYED
                 } else section.stations
                 section.copy(stations = filtered).takeIf { filtered.isNotEmpty() }
             }
@@ -302,7 +323,7 @@ class LiveTvActivity : BrowserActivity() {
                             )
                         }
                         items(section.stations, key = { it.id }) { station ->
-                            ChannelRow(station, health[liveChannelKey(station.primary)]?.status,
+                            ChannelRow(station, liveStationStatus(station, freshHealth),
                                 section.category == LiveChannelCategory.GEM)
                         }
                     }
@@ -342,11 +363,22 @@ class LiveTvActivity : BrowserActivity() {
     }
 
     @Composable
-    private fun ChannelRow(station: LiveStation, status: LiveHealthStatus?, gem: Boolean) {
+    private fun ChannelRow(station: LiveStation, status: LiveStationStatus, gem: Boolean) {
         val source = station.primary
         val name = localizedLiveName(source)
         val logoUrl = source.channel.logoUrl
         val active = station.id == selectedStationId
+        val statusLabel = when (status) {
+            LiveStationStatus.PLAYED -> "پخش موفق"
+            LiveStationStatus.FAILED -> "پخش ناموفق"
+            LiveStationStatus.UNTESTED -> "تست‌نشده"
+            LiveStationStatus.UNCERTAIN -> "نتیجه نامشخص"
+        }
+        val statusColor = when (status) {
+            LiveStationStatus.PLAYED -> LiveGuideStyle.Played
+            LiveStationStatus.FAILED -> LiveGuideStyle.Failed
+            LiveStationStatus.UNTESTED, LiveStationStatus.UNCERTAIN -> LiveGuideStyle.Unverified
+        }
         var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
         val logo = remember(logoUrl) { ImageRequest.Builder(this).data(logoUrl).size(128, 128).build() }
         val focusModifier = if (active) Modifier.focusRequester(selectedFocus) else Modifier
@@ -392,15 +424,18 @@ class LiveTvActivity : BrowserActivity() {
                     )
                     val subtitle = when {
                         source.channel.manualPage -> "سایت رسمی"
-                        active -> "انتخاب‌شده"
                         station.alternate != null -> "دو مسیر پخش"
-                        status == LiveHealthStatus.ACTIVE -> "قبلاً پخش‌شده"
                         else -> source.service.sourceLabel.ifBlank { source.service.name }
                     }
-                    Text(subtitle, color = Color(LiveGuideStyle.Secondary),
+                    Text("$statusLabel · $subtitle", color = Color(LiveGuideStyle.Secondary),
                         style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (active) Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp), tint = Color(LiveGuideStyle.Accent))
+                Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                    if (active) Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp), tint = Color(LiveGuideStyle.Accent))
+                }
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(9.dp).background(Color(statusColor), CircleShape))
+                }
             }
         }
     }

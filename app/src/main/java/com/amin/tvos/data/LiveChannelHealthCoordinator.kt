@@ -52,7 +52,7 @@ class LiveChannelHealthCoordinator(application: Application) {
         // Recreating LiveTvActivity must not restart or discard a pending run.
         if (!force && nextIndex < queue.size) return
         val sources = interleaveLiveSources(
-            liveChannelSources(services).filterNot { it.channel.manualPage }
+            liveChannelSources(services).filterNot { it.channel.manualPage || it.channel.publicHls }
         )
         queue = if (force) sources else sources.filterNot { repository.isFresh(liveChannelKey(it)) }
         nextIndex = 0
@@ -104,6 +104,15 @@ class LiveChannelHealthCoordinator(application: Application) {
     /** Real user playback is stronger evidence than an off-screen probe. */
     fun recordPlayback(key: String) {
         scope.launch { repository.record(key, LiveHealthStatus.ACTIVE) }
+    }
+
+    fun recordPlaybackFailure(key: String, definitive: Boolean) {
+        scope.launch {
+            repository.record(
+                key, if (definitive) LiveHealthStatus.INACTIVE else LiveHealthStatus.UNKNOWN,
+                definitiveFailure = definitive
+            )
+        }
     }
 
     fun close() {

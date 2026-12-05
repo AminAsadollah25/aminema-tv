@@ -15,6 +15,7 @@ enum class LiveChannelCategory(val id: String, val label: String) {
     WORLD_MOVIES("movies", "فیلم و سریال خارجی"),
     WORLD_GENERAL("world_general", "شبکه‌های عمومی"),
     WORLD_SPORT("sport", "ورزش جهان"),
+    WORLD_MUSIC("music", "موسیقی جهان"),
     WORLD_DOCUMENTARY("documentary", "مستند و دانستنی"),
     WORLD_NEWS("news", "خبرهای جهان"),
     WORLD_KIDS("kids", "کودک جهان"),
@@ -121,7 +122,7 @@ fun liveChannelSections(stations: List<LiveStation>, scope: LiveChannelScope): L
     val grouped = stations.groupBy { liveChannelCategory(it.primary) }
     val spotlight = when (scope) {
         LiveChannelScope.ENGLISH -> listOf(LiveChannelCategory.WORLD_MOVIES, LiveChannelCategory.WORLD_NEWS)
-        LiveChannelScope.DUTCH -> listOf(LiveChannelCategory.WORLD_GENERAL, LiveChannelCategory.WORLD_NEWS)
+        LiveChannelScope.DUTCH -> listOf(LiveChannelCategory.WORLD_GENERAL, LiveChannelCategory.WORLD_NEWS, LiveChannelCategory.WORLD_MUSIC)
         else -> emptyList()
     }
     return (spotlight + LiveChannelCategory.entries).distinct().mapNotNull { category ->

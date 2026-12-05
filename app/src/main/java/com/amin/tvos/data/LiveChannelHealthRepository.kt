@@ -37,10 +37,15 @@ class LiveChannelHealthRepository(context: Context) {
     val health: StateFlow<Map<String, LiveChannelHealth>> = _health.asStateFlow()
     val refreshState: StateFlow<LiveHealthRefreshState> = _refreshState.asStateFlow()
 
-    suspend fun record(key: String, status: LiveHealthStatus, now: Long = System.currentTimeMillis()) {
+    suspend fun record(
+        key: String,
+        status: LiveHealthStatus,
+        now: Long = System.currentTimeMillis(),
+        definitiveFailure: Boolean = false
+    ) {
         mutex.withLock {
             val next = _health.value.toMutableMap().apply {
-                this[key] = reconcileLiveHealth(this[key], status, now)
+                this[key] = reconcileLiveHealth(this[key], status, now, definitiveFailure)
             }.toMap()
             withContext(Dispatchers.IO) {
                 preferences.edit()

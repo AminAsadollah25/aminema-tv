@@ -13,4 +13,7 @@ internal object LiveGuideStyle {
     const val FocusRing = 0xFFE0E5EB.toInt()
     const val Accent = 0xFFF47776.toInt()
     const val LogoMatte = 0xFFE9E9EC.toInt()
+    const val Played = 0xFF50DA96.toInt()
+    const val Failed = 0xFFFF817A.toInt()
+    const val Unverified = 0xFFF5C568.toInt()
 }

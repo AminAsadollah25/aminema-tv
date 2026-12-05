@@ -39,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import com.amin.tvos.AminTvApp
 import com.amin.tvos.data.ContentMetadataPolicy
 import com.amin.tvos.data.LiveChannelSource
+import com.amin.tvos.data.isDefinitiveLivePageFailure
 import com.amin.tvos.data.liveChannelKey
 import com.amin.tvos.data.localizedLiveName
 import com.amin.tvos.data.model.ResumeStrategy
@@ -183,6 +184,8 @@ open class BrowserActivity : ComponentActivity() {
     private var livePlaybackConfirmed = false
     private var livePreviewFrame: LivePreviewFrame? = null
     private var activeLiveChannelKey: String? = null
+    private var tunedLiveSource: LiveChannelSource? = null
+    private var publicLivePlayer: PublicLivePlayer? = null
     private var liveTuneGeneration = 0L
     private var liveGuideAwaitingPage = false
     private var liveGuideNavigationStarted = false
@@ -414,14 +417,17 @@ open class BrowserActivity : ComponentActivity() {
     protected open fun openBackupLiveRoute(): Boolean = false
     protected fun focusLiveMonitor(): Boolean = livePreviewFrame?.focusMonitor() == true
     protected fun focusLiveGuide() { livePreviewFrame?.focusGuide() }
+    protected fun hasConfirmedLivePlayback(): Boolean = livePlaybackConfirmed
 
     protected fun tuneLiveRoute(source: LiveChannelSource, url: String) {
         val preview = livePreviewFrame ?: return
         val generation = ++liveTuneGeneration
+        tunedLiveSource = source
         liveGuideAwaitingPage = true
         liveGuideNavigationStarted = false
         livePlayerAttemptToken++
         customView?.let { webView.webChromeClient?.onHideCustomView() }
+        disposePublicLivePlayer()
         webView.stopLoading()
         // Stop the previous station while the next page is being fetched.
         webView.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause());", null)
@@ -446,6 +452,13 @@ open class BrowserActivity : ComponentActivity() {
         liveOptimizedPageUrl = optimizedLivePageUrl(url)
         preview.tune(lastContentTitle)
         attachLiveOverlay()
+        recordLiveFailure(definitive = false)
+
+        if (source.channel.publicHls) {
+            openPublicLiveStream(url, generation)
+            return
+        }
+        webView.visibility = View.VISIBLE
 
         lifecycleScope.launch {
             val defaultZoom = app.settingsRepository.browserZoom.first()
@@ -458,6 +471,44 @@ open class BrowserActivity : ComponentActivity() {
             val target = liveOptimizedPageUrl.ifBlank { url }
             if (target != url) webView.loadUrl(target, mapOf("Referer" to url)) else webView.loadUrl(url)
         }
+    }
+
+    private fun openPublicLiveStream(url: String, generation: Long) {
+        webView.loadUrl("about:blank")
+        webView.visibility = View.GONE
+        val player = PublicLivePlayer(
+            context = this,
+            url = url,
+            onFrame = { acknowledgeLivePlaying(generation) },
+            onFailure = { definitive ->
+                if (generation == liveTuneGeneration && !isFinishing && !isDestroyed) {
+                    livePlaybackConfirmed = false
+                    recordLiveFailure(definitive)
+                    if (!definitive || !openBackupLiveRoute()) {
+                        livePreviewFrame?.markInterrupted()
+                        livePrePlayOverlay?.showManualStart()
+                    }
+                }
+            }
+        )
+        publicLivePlayer = player
+        root.addView(player, 0, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+    }
+
+    private fun disposePublicLivePlayer() {
+        val player = publicLivePlayer ?: return
+        publicLivePlayer = null
+        player.release()
+        root.removeView(player)
+    }
+
+    private fun retryTunedLiveRoute(): Boolean {
+        val source = tunedLiveSource ?: return false
+        if (liveProviderPageUrl.isBlank()) return false
+        tuneLiveRoute(source, liveProviderPageUrl)
+        return true
     }
 
     private fun attachLiveOverlay() {
@@ -676,12 +727,14 @@ open class BrowserActivity : ComponentActivity() {
                 request: WebResourceRequest,
                 error: WebResourceError
             ) {
+                if (publicLivePlayer != null) return
                 if (request.isForMainFrame) {
                     if (
                         liveTheaterModeRequested &&
                         request.url.toString().contains("/embed.php", ignoreCase = true) &&
                         fallbackToProviderLivePage(view)
                     ) return
+                    if (request.url.toString() == liveProviderPageUrl) recordLiveFailure(definitive = false)
                     if (
                         error.errorCode in setOf(ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_IO) &&
                         reportLiveRouteFailure(request.url.toString())
@@ -703,10 +756,21 @@ open class BrowserActivity : ComponentActivity() {
             ) {
                 if (!request.isForMainFrame || !liveTheaterModeRequested || livePlaybackConfirmed) return
                 val code = errorResponse.statusCode
-                if (code != 404 && code != 410 && code !in 500..599) return
                 val failedUrl = request.url.toString()
-                if (failedUrl == liveOptimizedPageUrl && fallbackToProviderLivePage(view)) return
-                reportLiveRouteFailure(failedUrl)
+                val definitive = isDefinitiveLivePageFailure(code, failedUrl, liveProviderPageUrl)
+                if (failedUrl == liveProviderPageUrl) recordLiveFailure(definitive)
+                if (code != 404 && code != 410 && code !in 500..599) return
+                if (failedUrl != liveProviderPageUrl && failedUrl == liveOptimizedPageUrl &&
+                    fallbackToProviderLivePage(view)
+                ) return
+                if (reportLiveRouteFailure(failedUrl)) return
+                if (definitive && livePreviewFrame != null) {
+                    livePrePlayOverlay?.visibility = View.GONE
+                    errorView.show(
+                        title = "مسیر پخش پیدا نشد",
+                        message = "صفحهٔ این شبکه در منبع فعلی موجود نیست."
+                    )
+                }
             }
 
             override fun onReceivedSslError(
@@ -852,6 +916,11 @@ open class BrowserActivity : ComponentActivity() {
                 }
             }
         }, 650L)
+    }
+
+    private fun recordLiveFailure(definitive: Boolean) {
+        if (livePreviewFrame == null || !liveTheaterModeRequested || livePlaybackConfirmed || isFinishing) return
+        activeLiveChannelKey?.let { app.liveChannelHealthCoordinator.recordPlaybackFailure(it, definitive) }
     }
 
     private fun reportLiveRouteFailure(url: String): Boolean {
@@ -1281,24 +1350,28 @@ open class BrowserActivity : ComponentActivity() {
         @JavascriptInterface
         fun playing(generation: String) {
             runOnUiThread {
-                if (generation != liveTuneGeneration.toString() || livePlaybackConfirmed) return@runOnUiThread
-                livePlaybackConfirmed = true
-                if (liveTheaterModeRequested) {
-                    val key = activeLiveChannelKey
-                    val knownChannel = serviceProfile?.liveTv?.channels.orEmpty().any {
-                        key == "$serviceId:${it.id}"
-                    }
-                    if (key != null && knownChannel) {
-                        app.liveChannelHealthCoordinator.recordPlayback(key)
-                    }
+                if (publicLivePlayer == null && !liveGuideAwaitingPage) {
+                    generation.toLongOrNull()?.let(::acknowledgeLivePlaying)
                 }
-                livePlayerAttemptToken += 1
-                liveFallbackScheduledToken = Long.MIN_VALUE
-                livePrePlayOverlay?.hideWhenPlaying()
-                livePreviewFrame?.markPlaying()
-                hideSystemUi()
             }
         }
+    }
+
+    private fun acknowledgeLivePlaying(generation: Long) {
+        if (generation != liveTuneGeneration || livePlaybackConfirmed || isFinishing || isDestroyed) return
+        livePlaybackConfirmed = true
+        if (liveTheaterModeRequested) {
+            val key = activeLiveChannelKey
+            val knownChannel = serviceProfile?.liveTv?.channels.orEmpty().any {
+                key == "$serviceId:${it.id}"
+            }
+            if (key != null && knownChannel) app.liveChannelHealthCoordinator.recordPlayback(key)
+        }
+        livePlayerAttemptToken += 1
+        liveFallbackScheduledToken = Long.MIN_VALUE
+        livePrePlayOverlay?.hideWhenPlaying()
+        livePreviewFrame?.markPlaying()
+        hideSystemUi()
     }
 
     private fun openKeyboardSession(
@@ -2229,7 +2302,10 @@ open class BrowserActivity : ComponentActivity() {
             // Keep the optimized player in place and offer one explicit retry. This is
             // preferable to looping over unrelated JW/HLS engine names or opening a
             // second, ad-heavy provider page.
-            livePrePlayOverlay?.showManualStart()
+            if (livePreviewFrame == null || !errorView.isShown) {
+                recordLiveFailure(definitive = false)
+                livePrePlayOverlay?.showManualStart()
+            }
             return
         }
         livePlayerAttemptIndex = nextIndex
@@ -2578,6 +2654,8 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     private fun startLiveFromOverlay() {
+        if (publicLivePlayer != null && retryTunedLiveRoute()) return
+        recordLiveFailure(definitive = false)
         val generation = liveTuneGeneration
         livePrePlayOverlay?.showStarting()
         applyLiveTheaterMode(webView)
@@ -3397,6 +3475,7 @@ open class BrowserActivity : ComponentActivity() {
 
     private fun retry() {
         errorView.visibility = View.GONE
+        if (retryTunedLiveRoute()) return
         val target = lastFailedUrl ?: webView.url
         if (target != null) webView.loadUrl(target) else webView.reload()
     }
@@ -3415,6 +3494,7 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        publicLivePlayer?.setForeground(false)
         metadataHandler.removeCallbacks(metadataRunnable)
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
@@ -3431,6 +3511,7 @@ open class BrowserActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        publicLivePlayer?.setForeground(true)
         webView.onResume()
         metadataHandler.removeCallbacks(metadataRunnable)
         metadataHandler.postDelayed(metadataRunnable, 8_000L)
@@ -3443,6 +3524,7 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        disposePublicLivePlayer()
         metadataHandler.removeCallbacks(metadataRunnable)
         playbackAutomationHandler.removeCallbacksAndMessages(null)
         customView?.let { root.removeView(it) }
