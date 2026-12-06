@@ -23,6 +23,7 @@ internal fun compactHomeSections(sections: List<CatalogSection>): List<CatalogSe
             movies = section.movies.take(24),
             series = section.series.take(24),
             popularSeries = section.popularSeries.take(12),
+            curatedMovies = section.curatedMovies.take(48), // at least two provider pages on Home
             featured = section.featured.take(6)
         )
     }

@@ -214,6 +214,10 @@ class CatalogRepository(private val context: Context) {
                     normalized.popularSeries,
                     cached.popularSeries
                 ),
+                curatedMovies = mergeWindow(
+                    normalized.curatedMovies,
+                    cached.curatedMovies
+                ),
                 featured = if (normalized.featured.isNotEmpty()) {
                     normalized.featured
                 } else {
@@ -289,6 +293,7 @@ class CatalogRepository(private val context: Context) {
             movies = section.movies.map(::normalize),
             series = section.series.map(::normalize),
             popularSeries = section.popularSeries.map(::normalize),
+            curatedMovies = section.curatedMovies.map(::normalize),
             featured = section.featured.map(::normalize),
             loadedPageLimit = migratedPageLimit
         ))

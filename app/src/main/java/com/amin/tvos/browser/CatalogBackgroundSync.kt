@@ -284,7 +284,8 @@ class CatalogBackgroundSync(
                     TAG,
                     "result service=$serviceId pages=${slots[serviceId]?.pageLimit} " +
                         "movies=${section.movies.size} series=${section.series.size} " +
-                        "moreMovies=${section.hasMoreMovies} moreSeries=${section.hasMoreSeries}"
+                        "moreMovies=${section.hasMoreMovies} moreSeries=${section.hasMoreSeries} " +
+                        "curated=${section.curatedMovies.size} moreCurated=${section.hasMoreCuratedMovies}"
                 )
                 activity.lifecycleScope.launch {
                     app.catalogRepository.save(section)
@@ -505,6 +506,7 @@ class CatalogBackgroundSync(
             movies = list("movies"),
             series = list("series"),
             popularSeries = list("popularSeries"),
+            curatedMovies = list("curatedMovies"),
             featured = list("featured"),
             syncedAt = System.currentTimeMillis(),
             error = "",
@@ -512,7 +514,8 @@ class CatalogBackgroundSync(
             hasMoreAll = root.optBoolean("hasMoreAll"),
             hasMoreMovies = root.optBoolean("hasMoreMovies"),
             hasMoreSeries = root.optBoolean("hasMoreSeries"),
-            hasMorePopularSeries = root.optBoolean("hasMorePopularSeries")
+            hasMorePopularSeries = root.optBoolean("hasMorePopularSeries"),
+            hasMoreCuratedMovies = root.optBoolean("hasMoreCuratedMovies")
         )
     }
 
@@ -1304,9 +1307,11 @@ class CatalogBackgroundSync(
                   var pages = [];
                   var probeHasItems = false;
                   for (var pageNumber = 1; pageNumber <= __AMIN_PAGE_LIMIT__ + 1; pageNumber++) {
+                    // FilmRooz pages are /archive/<list>/2/ (its own pager links);
+                    // /page/2/ answers 404, which had silently capped every list at page one.
                     var path = pageNumber === 1
                       ? basePath
-                      : basePath.replace(/\/$/, '') + '/page/' + pageNumber + '/';
+                      : basePath.replace(/\/$/, '') + '/' + pageNumber + '/';
                     var result = await page(path, kind);
                     if (!result.length) break;
                     if (pageNumber <= __AMIN_PAGE_LIMIT__) {
@@ -1329,6 +1334,10 @@ class CatalogBackgroundSync(
                 var popularSeries = await page(
                   '/archive/playlist/show/most-popular-tv-shows/', 'SERIES'
                 );
+                // The site's own «فیلم‌های برگزیده» list (menu link). Paged like new films, so
+                // «نمایش بیشتر» continues this same list rather than the full catalogue.
+                var curatedResult = await pagedArchive('/archive/category/featured-films/', 'MOVIE');
+                var curatedMovies = curatedResult.items;
                 if (!movies.length && !series.length && !popularSeries.length) {
                   AminCatalog.failed('filmrooz', 'Empty catalog');
                   return;
@@ -1348,9 +1357,11 @@ class CatalogBackgroundSync(
                   movies: unique(movies),
                   series: unique(series),
                   popularSeries: unique(popularSeries),
+                  curatedMovies: unique(curatedMovies),
                   featured: await featuredBanners(),
                   hasMoreMovies: movieResult.hasMore,
-                  hasMoreSeries: seriesResult.hasMore
+                  hasMoreSeries: seriesResult.hasMore,
+                  hasMoreCuratedMovies: curatedResult.hasMore
                 };
                 if (accountItems !== null) payload.accountItems = accountItems;
                 AminCatalog.section('filmrooz', JSON.stringify(payload));

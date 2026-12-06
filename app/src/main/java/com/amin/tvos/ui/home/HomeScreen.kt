@@ -128,7 +128,7 @@ internal fun HomeScreen(
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val byUrl = LinkedHashMap<String, CatalogItem>()
             for (section in catalogSections) {
-                for (items in listOf(section.all, section.movies, section.series, section.popularSeries, section.featured)) {
+                for (items in listOf(section.all, section.movies, section.series, section.popularSeries, section.curatedMovies, section.featured)) {
                     for (item in items) {
                         val key = ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
                         byUrl[key] = byUrl[key]?.let { mergeCatalogVariants(it, item) } ?: item
@@ -223,6 +223,7 @@ internal fun HomeScreen(
             movies = internationalCanonicalMovies.map(CanonicalMedia::representative),
             series = internationalCanonicalSeries.map(CanonicalMedia::representative),
             popularSeries = filmRoozSection?.popularSeries.orEmpty(),
+            curatedMovies = filmRoozSection?.curatedMovies.orEmpty(),
             featured = filmRoozSection?.featured.orEmpty(),
             syncedAt = maxOf(
                 filmRoozSection?.syncedAt ?: 0L,
@@ -520,7 +521,7 @@ internal fun HomeScreen(
     fun featuredWithPortrait(section: CatalogSection?): CatalogItem? {
         if (section == null) return null
         val portraitByUrl = (
-            section.all + section.movies + section.series + section.popularSeries
+            section.all + section.movies + section.series + section.popularSeries + section.curatedMovies
             ).associateBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
         return section.featured.firstNotNullOfOrNull { featured ->
             (
@@ -714,16 +715,21 @@ internal fun HomeScreen(
             "برگزیده‌های سینمای جهان" to internationalSection?.featured.orEmpty()
         ).filter { (_, items) -> items.isNotEmpty() }
     }
+    // FilmRooz's own curated films lead the international films; the full, release-ordered
+    // «فیلم خارجی» list follows the Iranian series.
+    fun cinemaRowItems(title: String, section: CatalogSection?, kind: CatalogKind): List<CatalogItem> = when {
+        title == CURATED_MOVIES_TITLE -> section?.curatedMovies.orEmpty()
+        kind == CatalogKind.MOVIE -> section?.movies.orEmpty()
+        else -> section?.series.orEmpty()
+    }
     val cinemaRows = remember(iranianSection, internationalSection) {
         listOf(
             Triple("فیلم ایرانی", iranianSection, CatalogKind.MOVIE),
-            Triple("فیلم خارجی", internationalSection, CatalogKind.MOVIE),
+            Triple(CURATED_MOVIES_TITLE, internationalSection, CatalogKind.MOVIE),
             Triple("سریال ایرانی", iranianSection, CatalogKind.SERIES),
+            Triple("فیلم خارجی", internationalSection, CatalogKind.MOVIE),
             Triple("سریال خارجی", internationalSection, CatalogKind.SERIES)
-        ).filter { (_, section, kind) ->
-            if (kind == CatalogKind.MOVIE) !section?.movies.isNullOrEmpty()
-            else !section?.series.isNullOrEmpty()
-        }
+        ).filter { (title, section, kind) -> cinemaRowItems(title, section, kind).isNotEmpty() }
     }
     val showColdStartDoorways = heroSlides.isEmpty() && homeServices.isNotEmpty()
     // Header and Hero both occupy a keyed slot, even without slides.
@@ -911,7 +917,7 @@ internal fun HomeScreen(
                     items = banners,
                     key = { it.contentUrl }
                 ) { banner ->
-                    QuickPreviewSlot(banner, previewBinding, 344.dp, 216.dp, reserveHeight = true) { target ->
+                    QuickPreviewSlot(banner, previewBinding, 344.dp, 216.dp, reserveHeight = true, expandedHeight = 280.dp) { target ->
                         FeaturedBannerCard(
                             item = banner,
                             modifier = target,
@@ -939,10 +945,11 @@ internal fun HomeScreen(
         // TV users should not have to open a tiny filter and remember its state. Each
         // destination is now a first-class rail and is rendered only when it has content.
         cinemaRows.forEach { (title, section, kind) ->
-                val items = if (kind == CatalogKind.MOVIE) section?.movies.orEmpty() else section?.series.orEmpty()
+                val items = cinemaRowItems(title, section, kind)
+                val curated = title == CURATED_MOVIES_TITLE
                 item(key = "catalog:$title", contentType = "catalog-rail") {
                 Column {
-                val isInternational = title == "سریال خارجی" || title == "فیلم خارجی"
+                val isInternational = curated || title == "سریال خارجی" || title == "فیلم خارجی"
                 CatalogSectionRow(
                     title = title,
                     section = section,
@@ -969,14 +976,20 @@ internal fun HomeScreen(
                         onOpenLibrary(
                             title,
                             { latestSections ->
-                                libraryItems(
+                                if (curated) {
+                                    latestSections.firstOrNull {
+                                        it.serviceId == HomeViewModel.INTERNATIONAL_SERVICE_ID
+                                    }?.curatedMovies.orEmpty()
+                                } else libraryItems(
                                     sections = latestSections,
                                     kind = kind,
                                     international = isInternational
                                 )
                             },
                             { selected -> openSpotlight(spotlightForCatalog(selected)) },
-                            if (isInternational) {
+                            if (curated) {
+                                setOf(HomeViewModel.INTERNATIONAL_SERVICE_ID)
+                            } else if (isInternational) {
                                 setOf(
                                     HomeViewModel.INTERNATIONAL_SERVICE_ID,
                                     HomeViewModel.MYMOVIZ_SERVICE_ID
@@ -1344,3 +1357,5 @@ private fun mergeCatalogVariants(base: CatalogItem, richer: CatalogItem): Catalo
         directors = base.directors.ifEmpty { richer.directors },
         cast = base.cast.ifEmpty { richer.cast }
     )
+
+private const val CURATED_MOVIES_TITLE = "فیلم‌های برگزیده"

@@ -25,6 +25,8 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewCompat
 import android.webkit.WebViewClient
 import android.webkit.WebResourceResponse
 import android.widget.FrameLayout
@@ -558,6 +560,18 @@ open class BrowserActivity : ComponentActivity() {
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
+        }
+        // Inline trailers run JW Player on the same provider origin; JW persists mute in
+        // localStorage, which used to start the real film silent. Playback never inherits a
+        // stored mute: clear it before any player script reads it.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    "try{localStorage.removeItem('jwplayer.mute');}catch(e){}",
+                    setOf("*")
+                )
+            }
         }
         webView.addJavascriptInterface(KeyboardBridge(), "AminKeyboard")
         webView.addJavascriptInterface(PlaybackBridge(), "AminPlayback")

@@ -52,7 +52,7 @@ object GenreDiscovery {
     ): List<CatalogItem> {
         val lists = sections.filter { it.serviceId in setOf("farsiland", "filmrooz", "mymoviz") }
             .map { section ->
-                (section.all + section.movies + section.series + section.popularSeries + section.featured)
+                (section.all + section.movies + section.series + section.popularSeries + section.curatedMovies + section.featured)
                     .filter { matches(category, it, metadata[ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)]) }
                     .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
             }

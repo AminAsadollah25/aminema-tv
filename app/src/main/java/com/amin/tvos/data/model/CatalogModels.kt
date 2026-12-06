@@ -123,6 +123,8 @@ data class CatalogSection(
     val series: List<CatalogItem> = emptyList(),
     /** Provider-curated series; kept separate from release-ordered [series]. */
     val popularSeries: List<CatalogItem> = emptyList(),
+    /** Provider-curated films (FilmRooz «فیلم‌های برگزیده»); kept separate from release-ordered [movies]. */
+    val curatedMovies: List<CatalogItem> = emptyList(),
     /**
      * What the provider itself puts in the banner carousel on its own home page: an
      * editorial pick rather than anything recency-ordered, and the only list whose items
@@ -138,7 +140,8 @@ data class CatalogSection(
     val hasMoreAll: Boolean = false,
     val hasMoreMovies: Boolean = false,
     val hasMoreSeries: Boolean = false,
-    val hasMorePopularSeries: Boolean = false
+    val hasMorePopularSeries: Boolean = false,
+    val hasMoreCuratedMovies: Boolean = false
 ) {
     fun items(filter: CatalogFilter): List<CatalogItem> = when (filter) {
         CatalogFilter.ALL -> all

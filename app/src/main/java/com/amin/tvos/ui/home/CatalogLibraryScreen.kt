@@ -175,7 +175,8 @@ internal fun CatalogLibraryScreen(
             section.hasMoreAll ||
                 section.hasMoreMovies ||
                 section.hasMoreSeries ||
-                section.hasMorePopularSeries
+                section.hasMorePopularSeries ||
+                section.hasMoreCuratedMovies
             )
     }
     val genres = remember(items) {
@@ -233,7 +234,8 @@ internal fun CatalogLibraryScreen(
         val latestProviderHasMore = catalogRevision.any { section ->
             section.serviceId in providerIds && (
                 section.hasMoreAll || section.hasMoreMovies ||
-                    section.hasMoreSeries || section.hasMorePopularSeries
+                    section.hasMoreSeries || section.hasMorePopularSeries ||
+                    section.hasMoreCuratedMovies
                 )
         }
         noMoreItems = latestItems.size <= itemCountBeforeLoad && !latestProviderHasMore

@@ -35,6 +35,7 @@ object CatalogClassification {
             movies = typed(movies, series + all, CatalogKind.MOVIE),
             series = typed(series, movies + all, CatalogKind.SERIES),
             popularSeries = section.popularSeries.map(::classify).filter { it.kind == CatalogKind.SERIES },
+            curatedMovies = section.curatedMovies.map(::classify).filter { it.kind == CatalogKind.MOVIE },
             featured = section.featured.map(::classify)
         )
     }

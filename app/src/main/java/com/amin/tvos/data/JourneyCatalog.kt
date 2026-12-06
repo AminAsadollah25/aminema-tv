@@ -392,7 +392,7 @@ object JourneyCatalog {
     /** Exact curated title+original year+kind only; never fuzzy-prefix a franchise. */
     fun resolve(works: List<JourneyWork>, sections: List<CatalogSection>, metadata: Map<String, TitleMetadata> = emptyMap(),
         providerNames: Map<String, String> = emptyMap()): List<JourneyMatch> {
-        val raw = sections.flatMap { it.all + it.movies + it.series + it.featured + it.popularSeries }
+        val raw = sections.flatMap { it.all + it.movies + it.series + it.featured + it.popularSeries + it.curatedMovies }
             .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
         val index = raw.groupBy { item ->
             val meta = metadata[ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)]

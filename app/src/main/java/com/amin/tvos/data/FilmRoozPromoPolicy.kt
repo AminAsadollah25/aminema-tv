@@ -5,7 +5,8 @@ import java.net.URI
 /** Only the provider's ordinary trailer page, never its expiring media-file URL. */
 internal object FilmRoozPromoPolicy {
     private val page = Regex("""/trailer/play/[0-9]+/[a-zA-Z0-9_-]+/?""")
-    private val film = Regex("""/post/film/([0-9]+)(?:/.*)?""")
+    // Film and series title pages both link their trailer the same way (verified on the site).
+    private val film = Regex("""/post/(film|series)/([0-9]+)(?:/.*)?""")
     private val art = Regex("""/img/([0-9]+)-([0-9]+)/[a-zA-Z0-9._-]+""")
 
     fun trailerUrl(raw: String, serviceUrl: String): String? =
@@ -31,8 +32,11 @@ internal object FilmRoozPromoPolicy {
     }
 
     fun filmKey(url: String): String? = parse(url)?.let { uri ->
-        val id = film.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return@let null
-        uri.host?.lowercase()?.let { "$it:$id" }
+        val match = film.matchEntire(uri.rawPath.orEmpty()) ?: return@let null
+        val kind = match.groupValues[1]
+        val id = match.groupValues[2]
+        // Film and series ids are separate number spaces: the kind stays in the key.
+        uri.host?.lowercase()?.let { if (kind == "film") "$it:$id" else "$it:$kind:$id" }
     }
 
     fun backdropUrl(raw: String, serviceUrl: String): String? =

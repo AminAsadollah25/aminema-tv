@@ -1,5 +1,15 @@
 # سند فنی مداوم Aminema
 
+## 0.27.0/code74 — فصل و قسمت در Hero، تریلر سریال، فیلم‌های برگزیده
+
+- `SeriesEpisodePicker.kt` (`SeriesHeroActions`) از اسلات `seriesActions` در ردیف اکشن Hero رسم می‌شود (`HERO_EPISODE_PICKER` در `SpotlightActivity`): «پخش …» قسمت `nextEpisodeToWatch` و «فصل · قسمت ▴» یک `Popup` رو به بالا (`AboveAnchor`). Back فقط Popup را می‌بندد و فوکوس به دکمه برمی‌گردد؛ `startAtEpisodes` آن را خودکار باز می‌کند. بخش تمام‌صفحهٔ قسمت‌ها زیر Hero دیگر رسم نمی‌شود.
+- تریلر سریال: `FilmRoozPromoPolicy` حالا `/post/(film|series)/ID` را می‌پذیرد (کلید سریال `host:series:ID`). `trailerSourcePage` اول نسخهٔ FilmRooz هم‌نوع و بعد هر نسخهٔ FilmRooz را می‌گیرد.
+- صدای پخش اصلی: JW Player mute و کیفیت را در localStorage همان origin نگه می‌دارد. اسکریپت تریلر `jwplayer.mute` را پاک و `jwplayer.qualityLabel` کاربر را برمی‌گرداند؛ `BrowserActivity` با `addDocumentStartJavaScript` قبل از پلیر `jwplayer.mute` را پاک می‌کند.
+- `curatedMovies`/`hasMoreCuratedMovies` از `/archive/category/featured-films/` با `pagedArchive`. ترتیب Home: فیلم ایرانی، فیلم‌های برگزیده، سریال ایرانی، فیلم خارجی، سریال خارجی.
+- صفحه‌بندی دانلود روز: `/page/N/` پاسخ 404 می‌داد و هر فهرست فقط صفحهٔ اول را داشت؛ حالا `/N/`. نتیجه: movies=32، series=40، curated=32 با hasMore=true.
+- کارت‌ها: `expandedHeight` برای بنر برگزیده (16:9، 280dp)، `readablePreviewTone` برای کارت بدون تریلر، لایهٔ کلیک به صفحهٔ اطلاعات. Spotlight: خط اطلاعات بدون شکست، گرادیان‌ها در حالت immersive محو.
+- بررسی‌نشده: صدای پخش واقعی بعد از تریلر، تریلر از جستجو، موس روی باکس واقعی.
+
 ## 0.26.0/code73 — تریلر در خانه، آرشیو و صفحهٔ اطلاعات تازه
 
 - انتخاب منبع در خانه و «نمایش بیشتر» برای نسخه‌های تطبیق‌یافتهٔ یک عنوان، دانلود روز را قبل از مای‌موویز قرار می‌دهد. مای‌موویز همچنان منبع دوم و منبع عناوین اختصاصی خود است. ترتیب عمومی جست‌وجو و ترجیح کیفیت/زبان داخل هر منبع عوض نشده است.

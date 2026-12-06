@@ -106,6 +106,25 @@ class SpotlightActivity : ComponentActivity() {
                             SpotlightAction.LATEST_EPISODE -> openBrowser(item)
                         }
                     },
+                    seriesActions = if (HERO_EPISODE_PICKER) { primaryModifier ->
+                        val providerPage = EpisodeSourceFallback.titlePage(
+                            item.contentUrl, app.servicesRepository.findById(item.serviceId)?.url
+                        )?.takeIf { item.serviceId == "mymoviz" }
+                        SeriesHeroActions(
+                            contentKey = item.contentUrl,
+                            editions = availableEditions,
+                            isLoading = episodeNavLoading,
+                            hasFailed = episodeNavFailed,
+                            modifier = primaryModifier,
+                            openOnLoad = intent.getBooleanExtra(EXTRA_START_AT_EPISODES, false),
+                            onPlay = { episode, season, edition ->
+                                openBrowserWithEpisode(item, episode, season, edition)
+                            },
+                            onUnavailable = providerPage?.let { page -> { openSeriesSource(item, page) } },
+                            onRetry = { startEpisodeLoad(item) },
+                            failureLabel = "تلاش دوباره"
+                        )
+                    } else null,
                     episodeNavigatorContent = { focusRequest, onShowDetails ->
                         val providerPage = EpisodeSourceFallback.titlePage(
                             item.contentUrl, app.servicesRepository.findById(item.serviceId)?.url
@@ -453,6 +472,8 @@ class SpotlightActivity : ComponentActivity() {
 
     companion object {
         private const val VERTICAL_EPISODE_PANEL = true
+        /** Season/episode choice lives in the Hero as an upward dropdown (no scrolling). */
+        private const val HERO_EPISODE_PICKER = true
         private val NATIVE_EPISODE_PROVIDERS = setOf("parsiflix", "farsiland", "filmrooz", "mymoviz")
         private const val EXTRA_ITEM = "spotlight_item"
         private const val EXTRA_START_AT_EPISODES = "spotlight_start_at_episodes"

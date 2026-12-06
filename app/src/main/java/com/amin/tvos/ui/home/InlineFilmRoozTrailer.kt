@@ -177,7 +177,8 @@ private class TrailerWebView(context: Context) : WebView(context) {
                 "var v=root&&root.querySelector('video');" +
                 "if(root&&typeof jwplayer==='function'){" +
                 "var p=jwplayer(root.id);if(p&&p.setMute)p.setMute($value);}" +
-                "if(v){v.defaultMuted=$value;v.muted=$value;}})()", null
+                "if(v){v.defaultMuted=$value;v.muted=$value;}" +
+                "try{localStorage.removeItem('jwplayer.mute');}catch(e){}})()", null
         )
     }
 
@@ -216,6 +217,22 @@ private fun trailerScript(muted: Boolean, play: Boolean) = """
             '.aminema-inline-trailer video{object-fit:cover!important;pointer-events:none!important}';
           document.head.appendChild(style);
         }
+        // JW persists mute and quality in this origin's localStorage, which the real playback
+        // page shares. Keep the viewer's own stored values; the trailer's choices stay local.
+        var store = null;
+        try { store = window.localStorage; } catch (_) {}
+        if (store && !window.__aminemaPrefs) {
+          window.__aminemaPrefs = { quality: store.getItem('jwplayer.qualityLabel') };
+        }
+        function restorePrefs() {
+          if (!store || !window.__aminemaPrefs) return;
+          try {
+            store.removeItem('jwplayer.mute');
+            var q = window.__aminemaPrefs.quality;
+            if (q === null) store.removeItem('jwplayer.qualityLabel');
+            else store.setItem('jwplayer.qualityLabel', q);
+          } catch (_) {}
+        }
         var jw = typeof jwplayer === 'function' ? jwplayer(player.id) : null;
         if (jw && jw.setMute && (!jw.getMute || jw.getMute() !== $muted)) jw.setMute($muted);
         video.defaultMuted = $muted;
@@ -236,6 +253,7 @@ private fun trailerScript(muted: Boolean, play: Boolean) = """
             if (pick >= 0 && (!jw.getCurrentQuality || jw.getCurrentQuality() !== pick)) jw.setCurrentQuality(pick);
           }
         }
+        restorePrefs();
         var state = jw && jw.getState ? jw.getState() : '';
         if (state === 'error' || video.error) return 'error';
         if ($play && !video.ended) {

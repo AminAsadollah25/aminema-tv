@@ -23,11 +23,15 @@ class FilmRoozPromoPolicyTest {
         ).forEach { assertNull(it, FilmRoozPromoPolicy.trailerUrl(it, source)) }
     }
 
-    @Test fun keyMatchesAnExactFilmIdNotANameOrSeriesId() {
+    @Test fun keyMatchesAnExactTitleIdAndKeepsFilmsAndSeriesApart() {
         val id = FilmRoozPromoPolicy.filmKey("${source}post/film/123/original-name/")
         assertEquals(id, FilmRoozPromoPolicy.filmKey("${source}post/film/123/other-slug"))
         assertNotEquals(id, FilmRoozPromoPolicy.filmKey("https://mirror.example/post/film/123/other-slug"))
-        assertNull(FilmRoozPromoPolicy.filmKey("${source}post/series/123/original-name/"))
+        val series = FilmRoozPromoPolicy.filmKey("${source}post/series/123/original-name/")
+        assertNotEquals(null, series)
+        assertNotEquals(id, series)
+        assertEquals(series, FilmRoozPromoPolicy.filmKey("${source}post/series/123/other-slug/"))
+        assertNull(FilmRoozPromoPolicy.filmKey("${source}post/person/123/name/"))
     }
 
     @Test fun wideArtMustBeSameOriginAndLandscape() {
@@ -47,7 +51,7 @@ class FilmRoozPromoPolicyTest {
         """.trimIndent()
         val filmPage = "${source}post/film/123/name/"
         assertEquals("${source}trailer/play/42/official-trailer/", FilmRoozPromoPolicy.findTrailerPage(html, filmPage, source))
-        assertNull(FilmRoozPromoPolicy.findTrailerPage(html, "${source}post/series/123/name/", source))
+        assertEquals("${source}trailer/play/42/official-trailer/", FilmRoozPromoPolicy.findTrailerPage(html, "${source}post/series/123/name/", source))
         assertNull(FilmRoozPromoPolicy.findTrailerPage(html, "https://mirror.example/post/film/123/name/", source))
     }
 }

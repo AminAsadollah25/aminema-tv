@@ -140,6 +140,11 @@ fun SpotlightScreen(
     trailerServiceUrl: String = "",
     fullScreenEpisodeContent: Boolean = false,
     episodeNavigatorContent: @Composable (focusRequest: Int, onShowDetails: () -> Unit) -> Unit = { _, _ -> },
+    /**
+     * Series play + season/episode dropdown, drawn in the Hero action row in place of the
+     * primary button. When set, the old full-screen episode section below the Hero is not used.
+     */
+    seriesActions: (@Composable (primaryModifier: Modifier) -> Unit)? = null,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSourceSelected: (SourceVariant) -> Unit = {},
@@ -150,7 +155,8 @@ fun SpotlightScreen(
     // not re-run the initial focus pass and pull focus off the source button.
     var primaryActionReady by remember(item.canonicalId.ifBlank { item.contentUrl }) { mutableStateOf(false) }
     val isSeries = item.kind == CatalogKind.SERIES
-    val launchEpisodes = startAtEpisodes && isSeries && showEpisodeNavigator
+    val heroEpisodes = isSeries && seriesActions != null
+    val launchEpisodes = startAtEpisodes && isSeries && showEpisodeNavigator && !heroEpisodes
     var episodeFocusRequest by remember(item.contentUrl) {
         mutableStateOf(if (launchEpisodes) 1 else 0)
     }
@@ -169,16 +175,15 @@ fun SpotlightScreen(
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val trailerVisible = !isSeries && !isScrolled && lifecycle == Lifecycle.State.RESUMED
+    val trailerVisible = !isScrolled && lifecycle == Lifecycle.State.RESUMED
     // Trailers only exist on FilmRooz, but playback may be on another verified source (e.g.
     // MyMoviz for its downloads). Look the trailer up on the FilmRooz page of the same title and
     // key trailer state to the title, not to the playback page, so switching source neither
     // hides the trailer nor restarts it.
     val trailerSourcePage = remember(item.serviceId, item.contentUrl, item.sourceVariants) {
         if (item.serviceId == "filmrooz") item.contentUrl
-        else item.sourceVariants.firstOrNull {
-            it.providerId == "filmrooz" && it.item.kind == CatalogKind.MOVIE
-        }?.item?.contentUrl.orEmpty()
+        else (item.sourceVariants.firstOrNull { it.providerId == "filmrooz" && it.item.kind == item.kind }
+            ?: item.sourceVariants.firstOrNull { it.providerId == "filmrooz" })?.item?.contentUrl.orEmpty()
     }
     val trailerKey = item.canonicalId.ifBlank { trailerSourcePage.ifBlank { item.contentUrl } }
     var fetchedTrailer by remember(trailerKey) { mutableStateOf("") }
@@ -208,6 +213,11 @@ fun SpotlightScreen(
             immersive = true
         }
     }
+    // Immersive trailer: the dark gradients step aside with the text so the video plays clean;
+    // they fade back in on the next key press or pointer movement.
+    val scrimAlpha by animateFloatAsState(
+        if (immersive) 0f else 1f, animationSpec = tween(if (immersive) 900 else 250), label = "spotlightScrim"
+    )
     LaunchedEffect(trailerVisible, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
         if (trailerVisible && trailerSourcePage.isNotBlank() && trailerUrl.isBlank()) {
             delay(300)
@@ -323,6 +333,7 @@ fun SpotlightScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = scrimAlpha }
                     .background(
                         // Absolute (LTR) gradient: clear over the artwork/video on the left,
                         // dark behind the RTL text block on the right.
@@ -337,6 +348,7 @@ fun SpotlightScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = scrimAlpha }
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
@@ -350,7 +362,7 @@ fun SpotlightScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 0.8f + 0.2f * trailerAlpha }
+                    .graphicsLayer { alpha = (0.8f + 0.2f * trailerAlpha) * (0.35f + 0.65f * scrimAlpha) }
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Black.copy(alpha = 0.75f),
@@ -437,7 +449,7 @@ fun SpotlightScreen(
                             // Title leads the page; every fact sits on one quiet line right under it.
                             // Width stops short of the portrait poster on the left (about 360dp of
                             // a 960dp TV frame); long titles step down in size, then ellipsize.
-                            Column(Modifier.padding(top = 2.dp).widthIn(max = 470.dp)) {
+                            Column(Modifier.padding(top = 2.dp)) {
                                 val heroTitle = displayTitle(item.title, item.year)
                                 Text(
                                     heroTitle,
@@ -450,7 +462,8 @@ fun SpotlightScreen(
                                     fontWeight = FontWeight.Bold,
                                     lineHeight = 40.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 470.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 HeroMetaLine(item)
@@ -475,7 +488,7 @@ fun SpotlightScreen(
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .fillMaxWidth(0.72f),
+                                        .fillMaxWidth(),
                                     horizontalAlignment = Alignment.Start
                                 ) {
                                     AnimatedVisibility(
@@ -506,7 +519,7 @@ fun SpotlightScreen(
                                                         color = CinemaRed,
                                                         trackColor = Color.White.copy(alpha = 0.18f),
                                                         modifier = Modifier
-                                                            .fillMaxWidth(0.62f)
+                                                            .fillMaxWidth(0.45f)
                                                             .height(5.dp)
                                                             .clip(RoundedCornerShape(50))
                                                     )
@@ -529,7 +542,7 @@ fun SpotlightScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                     // The action row may use the full block width;
                                                     // the synopsis stops short of the poster.
-                                                    modifier = Modifier.fillMaxWidth(0.88f)
+                                                    modifier = Modifier.fillMaxWidth(0.64f)
                                                 )
                                             } else if (metadataLoading) {
                                                 Spacer(Modifier.height(16.dp))
@@ -554,7 +567,10 @@ fun SpotlightScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        SpotlightButton(
+                                        val primaryModifier = Modifier
+                                            .focusRequester(primaryFocus)
+                                            .onGloballyPositioned { primaryActionReady = true }
+                                        if (heroEpisodes) seriesActions?.invoke(primaryModifier) else SpotlightButton(
                                             text = primaryLabel(item),
                                             icon = {
                                                 Icon(
@@ -581,7 +597,14 @@ fun SpotlightScreen(
                                             }
                                         )
                                         // The label stays «تریلر»; only the icon reflects play/pause.
-                                        if (!isSeries && trailerUrl.isNotBlank()) SpotlightButton(
+                                        if (trailerUrl.isNotBlank() && heroEpisodes) SpotlightIconButton(
+                                            icon = if (trailerMounted) Icons.Filled.Pause else Icons.Filled.SmartDisplay,
+                                            description = "تریلر",
+                                            onClick = {
+                                                autoTrailer = false
+                                                if (trailerMounted) stopTrailer() else trailerMounted = true
+                                            }
+                                        ) else if (trailerUrl.isNotBlank()) SpotlightButton(
                                             text = "تریلر",
                                             icon = {
                                                 Icon(
@@ -620,7 +643,7 @@ fun SpotlightScreen(
                 }
 
                 // Episodes (If Series)
-                if (item.kind == CatalogKind.SERIES && showEpisodeNavigator) {
+                if (item.kind == CatalogKind.SERIES && showEpisodeNavigator && !heroEpisodes) {
                     item {
                         val onShowDetails: () -> Unit = {
                             coroutineScope.launch {
@@ -896,7 +919,10 @@ private fun HeroMetaLine(item: SpotlightItem) {
     }
     // One quiet line, symbols first: IMDb mark + score · year · clock + runtime · genres,
     // then dub/subtitle marks. Country and spoken language are intentionally left out.
+    // The line never wraps: badges and numbers keep their size, only the genres shrink
+    // (ellipsis) when space runs out next to the poster.
     Row(
+        modifier = Modifier.widthIn(max = 560.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -925,18 +951,25 @@ private fun HeroMetaLine(item: SpotlightItem) {
         }
         if (year.isNotBlank()) {
             next()
-            Text(year, color = metaColor, style = metaStyle)
+            Text(year, color = metaColor, style = metaStyle, maxLines = 1, softWrap = false)
         }
         item.runtime.takeIf { it.isNotBlank() }?.let { runtime ->
             next()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Filled.Schedule, contentDescription = "مدت", tint = metaColor, modifier = Modifier.size(14.dp))
-                Text(runtime, color = metaColor, style = metaStyle)
+                Text(runtime, color = metaColor, style = metaStyle, maxLines = 1, softWrap = false)
             }
         }
         if (genres.isNotEmpty()) {
             next()
-            Text(genres.joinToString("، "), color = metaColor, style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                genres.joinToString("، "),
+                color = metaColor,
+                style = metaStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
         if (item.hasPersianDub) HeroLanguageBadge(Icons.Filled.RecordVoiceOver, "دوبله", Color(0xFF147A4A))
         if (item.hasPersianSubtitle) HeroLanguageBadge(Icons.Filled.ClosedCaption, "زیرنویس", Color(0xFF255A83))
@@ -954,7 +987,7 @@ private fun HeroLanguageBadge(icon: androidx.compose.ui.graphics.vector.ImageVec
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -992,11 +1025,12 @@ private fun String.toLatinNumberDigits(): String = map { character ->
 }.joinToString("")
 
 @Composable
-private fun SpotlightButton(
+internal fun SpotlightButton(
     text: String,
     icon: @Composable () -> Unit,
     primary: Boolean = false,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val pill = RoundedCornerShape(50)
@@ -1034,8 +1068,15 @@ private fun SpotlightButton(
                     text,
                     color = content,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (trailing != null) {
+                    Spacer(Modifier.width(6.dp))
+                    trailing()
+                }
             }
         }
     }

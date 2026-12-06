@@ -154,7 +154,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         catalogRepo.sections
     ) { list, configuredServices, sections ->
             val catalogByUrl = sections
-                .flatMap { it.all + it.movies + it.series + it.popularSeries }
+                .flatMap { it.all + it.movies + it.series + it.popularSeries + it.curatedMovies }
                 .distinctBy {
                     ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)
                 }
@@ -234,7 +234,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             catalogRepo.sections.collect { sections ->
                 libraryRepo.repairMetadata(
                     sections.flatMap {
-                        it.all + it.movies + it.series + it.popularSeries
+                        it.all + it.movies + it.series + it.popularSeries + it.curatedMovies
                     }
                 )
             }

@@ -53,6 +53,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -344,6 +348,12 @@ internal fun QuickPreviewSlot(
     fixedPreviewHeight: Boolean = false,
     /** Scroll the whole opened card into view, vertically too (archive grid rows). */
     revealWhole: Boolean = false,
+    /**
+     * Height of the opened card when it should grow past the resting card (wide banners):
+     * the slot animates to it and the panel uses a 16:9 frame, so trailers and their
+     * burned-in subtitles are not cropped.
+     */
+    expandedHeight: Dp = Dp.Unspecified,
     content: @Composable (Modifier) -> Unit
 ) {
     if (binding == null) {
@@ -357,8 +367,11 @@ internal fun QuickPreviewSlot(
     val viewport = LocalConfiguration.current.screenWidthDp.dp
     val density = LocalDensity.current
     var measuredCardHeight by remember { mutableStateOf(bannerHeight) }
-    val wideWidth = if (fullWidth) cardWidth else (bannerHeight * if (reserveHeight) 2.15f else 16f / 9f)
-        .coerceAtMost(viewport * 0.63f).coerceAtLeast(cardWidth)
+    val grows = expandedHeight.isSpecified && !fullWidth
+    val panelHeight = if (grows) expandedHeight else bannerHeight
+    val wideWidth = if (fullWidth) cardWidth else (
+        if (grows) expandedHeight * (16f / 9f) else bannerHeight * if (reserveHeight) 2.15f else 16f / 9f
+    ).coerceAtMost(viewport * 0.63f).coerceAtLeast(cardWidth)
     val transition = updateTransition(open, label = "quickPreview")
     val revealProgress = transition.animateFloat(
         transitionSpec = { tween(if (targetState) 205 else 155, easing = FastOutSlowInEasing) },
@@ -370,6 +383,9 @@ internal fun QuickPreviewSlot(
             .then(when {
                 fullWidth && showPanel -> Modifier.height(
                     measuredCardHeight + (bannerHeight - measuredCardHeight).coerceAtLeast(0.dp) * revealProgress.value
+                )
+                grows && showPanel -> Modifier.height(
+                    measuredCardHeight + (expandedHeight - measuredCardHeight).coerceAtLeast(0.dp) * revealProgress.value
                 )
                 reserveHeight -> Modifier.heightIn(min = bannerHeight)
                 else -> Modifier
@@ -392,7 +408,8 @@ internal fun QuickPreviewSlot(
                 modifier = Modifier.zIndex(3f)
                     .then(if (fullWidth) Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     else Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(wideWidth))
-                    .height(if (fixedPreviewHeight) bannerHeight else maxOf(bannerHeight, measuredCardHeight)),
+                    .then(if (grows) Modifier.wrapContentHeight(Alignment.Top, unbounded = true) else Modifier)
+                    .height(if (fixedPreviewHeight) bannerHeight else maxOf(panelHeight, measuredCardHeight)),
                 progress = { revealProgress.value },
                 interactive = open,
                 onDetails = { preview.dismiss(restore = true); binding.onDetails(title) },
@@ -410,7 +427,7 @@ internal fun QuickPreviewSlot(
     LaunchedEffect(open) {
         if (open) {
             delay(205L)
-            if (fullWidth || revealWhole || preview.needsHorizontalReveal(anchor)) reveal.bringIntoView()
+            if (fullWidth || revealWhole || grows || preview.needsHorizontalReveal(anchor)) reveal.bringIntoView()
         }
     }
 }
@@ -428,17 +445,19 @@ private fun PreviewPanel(
     trailerServiceUrl: String
 ) {
     var actionsFocused by remember { mutableStateOf(false) }
+    val openDetails by rememberUpdatedState(onDetails)
+    // With poster-only art the poster sits on the far side: text stays clear of it.
+    var portraitArt by remember(item.contentUrl) { mutableStateOf(false) }
     val series = item.kind == CatalogKind.SERIES
     var fetchedTrailer by remember(item.contentUrl) { mutableStateOf("") }
     val trailerUrl = item.trailerPageUrl.ifBlank { fetchedTrailer }
     val hasTrailer = trailerUrl.isNotBlank()
     // Trailers live on FilmRooz even when the title opens on another verified source.
     val trailerSourcePage = if (item.serviceId == "filmrooz") item.contentUrl
-        else item.sourceVariants.firstOrNull {
-            it.providerId == "filmrooz" && it.item.kind == CatalogKind.MOVIE
-        }?.item?.contentUrl.orEmpty()
+        else (item.sourceVariants.firstOrNull { it.providerId == "filmrooz" && it.item.kind == item.kind }
+            ?: item.sourceVariants.firstOrNull { it.providerId == "filmrooz" })?.item?.contentUrl.orEmpty()
     LaunchedEffect(interactive, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
-        if (interactive && trailerSourcePage.isNotBlank() && !series && trailerUrl.isBlank()) {
+        if (interactive && trailerSourcePage.isNotBlank() && trailerUrl.isBlank()) {
             delay(300)
             fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
         }
@@ -498,7 +517,7 @@ private fun PreviewPanel(
         shadowElevation = 24.dp
     ) {
         Box(Modifier.fillMaxSize()) {
-            PreviewArtwork(item, anchor.item)
+            PreviewArtwork(item, anchor.item) { portraitArt = it }
             if (interactive && hasTrailer && playTrailer) {
                 InlineFilmRoozTrailer(
                     url = trailerUrl,
@@ -518,6 +537,14 @@ private fun PreviewPanel(
                     )
                 )
             )
+            // A click anywhere on the open card (artwork, trailer or text) opens the details page.
+            // Not focusable, so D-pad focus is untouched; the action buttons above it keep their own clicks.
+            if (interactive) Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTapGestures(onTap = { openDetails() })
+                }
+            )
+            val besidePoster = portraitArt && !trailerReady
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -525,14 +552,14 @@ private fun PreviewPanel(
                     .padding(start = 24.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(item.title, Modifier.fillMaxWidth(0.77f), style = titleStyle,
+                Text(item.title, Modifier.fillMaxWidth(if (besidePoster) 0.58f else 0.77f), style = titleStyle,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(metadata, style = MaterialTheme.typography.labelLarge,
                     color = Color.White.copy(alpha = 0.86f),
-                    modifier = Modifier.fillMaxWidth(0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxWidth(if (besidePoster) 0.6f else 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotBlank()) {
                     Text(item.summary,
-                        modifier = Modifier.fillMaxWidth(0.76f),
+                        modifier = Modifier.fillMaxWidth(if (besidePoster) 0.58f else 0.76f),
                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                         color = Color.White.copy(alpha = 0.92f),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -592,7 +619,7 @@ internal fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem) {
+private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem, onPortrait: (Boolean) -> Unit = {}) {
     val poster = artworkItem.posterUrl.ifBlank { item.posterUrl }
     val posterPage = if (artworkItem.posterUrl.isNotBlank()) artworkItem.contentUrl else item.contentUrl
     val wide = (if (item.backdropPageUrl.isNotBlank()) item.backdropUrl
@@ -603,6 +630,7 @@ private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem) {
     }
     var wideRejected by remember(wide) { mutableStateOf(false) }
     var wideReady by remember(wide) { mutableStateOf(false) }
+    LaunchedEffect(wideReady) { onPortrait(!wideReady) }
     // Both request sizes match existing card cache keys. Only the selected card needs preview art.
     // Keep the entire canvas painted during image loading and trailer transitions.
     // A real wide image always takes precedence over the portrait treatment.
@@ -647,39 +675,54 @@ private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem) {
 @Composable
 private fun PortraitPreviewArtwork(poster: String, page: String) {
     val ink = Color(0xFF10131D)
-    val accent = rememberArtworkAccent(poster, page, Color(0xFF566D88))
-    val shadow = lerp(ink, accent, 0.14f)
-    val middle = lerp(ink, accent, 0.27f)
-    val edge = lerp(ink, accent, 0.58f)
+    // The open card continues the poster's own colour. Light posters keep their hue but are
+    // capped in brightness, so the white title, synopsis and buttons stay readable.
+    val tone = readablePreviewTone(rememberArtworkAccent(poster, page, Color(0xFF566D88)))
+    val shadow = lerp(ink, tone, 0.55f)
+    val middle = lerp(ink, tone, 0.78f)
     Box(
         Modifier.fillMaxSize().background(
-            Brush.horizontalGradient(0f to shadow, 0.54f to middle, 1f to edge)
+            Brush.horizontalGradient(0f to shadow, 0.55f to middle, 1f to middle)
         ),
         contentAlignment = Alignment.CenterEnd
     ) {
-        if (poster.isNotBlank()) AsyncImage(
-            model = authenticatedPosterModel(poster, page, 360, 540),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true)
-        )
+        if (poster.isNotBlank()) Box(
+            Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true)
+        ) {
+            AsyncImage(
+                model = authenticatedPosterModel(poster, page, 360, 540),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Only the poster's inner edge melts into the card colour; the artwork itself stays whole.
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(
+                        0f to middle,
+                        0.06f to middle.copy(alpha = 0.6f),
+                        0.16f to Color.Transparent
+                    )
+                )
+            )
+        }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to shadow,
-                    0.49f to middle,
-                    0.59f to middle,
-                    0.75f to middle.copy(alpha = 0.46f),
-                    0.93f to Color.Transparent
-                )
-            ).background(
                 Brush.verticalGradient(
-                    0.50f to Color.Transparent,
-                    1f to ink.copy(alpha = 0.76f)
+                    0.62f to Color.Transparent,
+                    1f to ink.copy(alpha = 0.6f)
                 )
             )
         )
     }
+}
+
+/** Same hue, luminance capped at about 0.16: white text on it keeps a contrast near 5:1. */
+private fun readablePreviewTone(color: Color, maxLuminance: Float = 0.16f): Color {
+    val luminance = color.luminance()
+    if (luminance <= maxLuminance) return color
+    val scale = Math.pow((maxLuminance / luminance).toDouble(), 1.0 / 2.2).toFloat()
+    return Color(color.red * scale, color.green * scale, color.blue * scale, color.alpha)
 }
 
 @Composable
