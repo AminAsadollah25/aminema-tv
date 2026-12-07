@@ -1,5 +1,11 @@
 # سند فنی مداوم Aminema
 
+## 0.27.1/code75 — تریلر روی WebView قدیمی، دارایی‌های فشرده
+
+- `InlineFilmRoozTrailer`: `mediaPlaybackRequiresUserGesture=false` از ابتدا (تغییر بعدی روی صفحهٔ باز اثر ندارد). صفحهٔ تریلر `autostart=false` است و play فقط از poll می‌آید؛ بدون native mute، poll اول فقط mute می‌کند و poll بعدی play. حالت گیرکرده (`buffering` + `video.paused` + `readyState>=3`) دوباره `jw.play(true)` و `video.play()` می‌گیرد. سقف poll ۶۰ و مهلت کل ۳۰ ثانیه.
+- آزمون مسیر قدیمی: موقتاً `nativeMute = false && …` در بیلد محلی؛ هرگز در نسخهٔ منتشرشده.
+- دارایی‌ها: `aminema_intro.mp4` (H.264 CRF 20، ۷٫۸ مگ) و `aminema_genre_atlas`/`aminema_marvel_thor`/`aminema_loading_popcorn`/`aminema_mascot`/`banner` به WebP با همان نام و ابعاد. اطلس ژانر با مختصات پیکسلی بریده می‌شود؛ ابعاد ۱۴۴۸×۱۰۸۶ را حفظ کنید.
+
 ## 0.27.0/code74 — فصل و قسمت در Hero، تریلر سریال، فیلم‌های برگزیده
 
 - `SeriesEpisodePicker.kt` (`SeriesHeroActions`) از اسلات `seriesActions` در ردیف اکشن Hero رسم می‌شود (`HERO_EPISODE_PICKER` در `SpotlightActivity`): «پخش …» قسمت `nextEpisodeToWatch` و «فصل · قسمت ▴» یک `Popup` رو به بالا (`AboveAnchor`). Back فقط Popup را می‌بندد و فوکوس به دکمه برمی‌گردد؛ `startAtEpisodes` آن را خودکار باز می‌کند. بخش تمام‌صفحهٔ قسمت‌ها زیر Hero دیگر رسم نمی‌شود.

@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.27.1/code75 — تریلر روی باکس قدیمی، APK سبک‌تر
+
+دامنه: `RELEASE_NOTES_0.27.1.md` و `TEST_REPORT_0.27.1.md`. انتشار: [v0.27.1](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.27.1). مرحلهٔ بعد: تأیید تریلر روی باکس واقعی؛ سپس حذف مسیر قدیمی قسمت‌ها (`SeriesPilotNavigator.kt`، `EpisodeNavigator.kt`) که با `HERO_EPISODE_PICKER=true` دیگر رسم نمی‌شود.
+
 ## 0.27.0/code74 — فصل و قسمت در صفحهٔ اول، فیلم‌های برگزیده
 
 دامنه و حدود: `RELEASE_NOTES_0.27.0.md`، `TEST_REPORT_0.27.0.md` و بخش آغازین `ENGINEERING-HANDOFF-FA.md`. انتشار را در [GitHub Releases](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.27.0) تطبیق دهید. مرحلهٔ بعد: بازخورد مالک دربارهٔ صدای پخش اصلی، تریلر از جستجو و موس روی باکس واقعی.

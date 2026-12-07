@@ -70,9 +70,11 @@ private class TrailerWebView(context: Context) : WebView(context) {
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            // Older WebViews may not have native audio muting. Keep autoplay gated until
-            // the identified trailer video itself has been muted in that case.
-            mediaPlaybackRequiresUserGesture = !nativeMute
+            // The trailer page never autostarts (JW autostart=false); playback begins only
+            // from the poll below. Without native muting (older TV-box WebViews) that first
+            // play() waits until the trailer video itself is muted. A gesture requirement
+            // set at load time cannot be lifted for the open page, so it must be off here.
+            mediaPlaybackRequiresUserGesture = false
             userAgentString = UserAgentMode.DESKTOP.value
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
@@ -91,7 +93,8 @@ private class TrailerWebView(context: Context) : WebView(context) {
         val poll = object : Runnable {
             override fun run() {
                 if (released || finished) return
-                if (attempts++ >= 18) { fail(); return }
+                // Slow TV boxes need longer to load and buffer; the overall deadline still bounds it.
+                if (attempts++ >= 60) { fail(); return }
                 evaluateJavascript(trailerScript(muted, allowPlayback)) { raw ->
                     if (released || finished) return@evaluateJavascript
                     if (raw == "\"error\"") {
@@ -106,10 +109,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
                     }
                     if (raw != "\"waiting\"") {
                         playerInitialized = true
-                        if (!allowPlayback) {
-                            allowPlayback = true
-                            settings.mediaPlaybackRequiresUserGesture = false
-                        }
+                        allowPlayback = true
                     }
                     if (raw == "\"playing\"") {
                         finished = true
@@ -142,7 +142,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
                 return true
             }
         }
-        postDelayed({ fail() }, 12_000L)
+        postDelayed({ fail() }, 30_000L)
         loadUrl(url)
     }
 
@@ -259,8 +259,11 @@ private fun trailerScript(muted: Boolean, play: Boolean) = """
         if ($play && !video.ended) {
           // JW remains idle when only the underlying HTML5 element is asked to play;
           // initiate the same ordinary playback as the provider's Play control.
-          if (jw && jw.play && (state === 'idle' || state === 'paused')) jw.play(true);
-          else if (!jw && video.paused) {
+          // A quality switch made before play (older WebViews start gated) can leave JW in
+          // 'buffering' over a paused, fully loaded video; that state needs the same nudge.
+          var stalled = state === 'buffering' && video.paused && video.readyState >= 3;
+          if (jw && jw.play && (state === 'idle' || state === 'paused' || stalled)) jw.play(true);
+          if ((!jw || stalled) && video.paused) {
             var start = video.play();
             if (start && start.catch) start.catch(function(){});
           }
