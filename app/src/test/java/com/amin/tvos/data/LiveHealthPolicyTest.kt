@@ -125,31 +125,4 @@ class LiveHealthPolicyTest {
         assertFalse(liveHealthIsFresh(null, 100L))
     }
 
-    @Test fun threeInconclusiveChecksPauseTheScan() {
-        val guard = LiveScanFailureGuard()
-        assertFalse(guard.shouldPause(LiveHealthStatus.UNKNOWN))
-        assertFalse(guard.shouldPause(LiveHealthStatus.UNKNOWN))
-        assertTrue(guard.shouldPause(LiveHealthStatus.UNKNOWN))
-    }
-
-    @Test fun confirmedPlaybackResetsTheFailureStreak() {
-        val guard = LiveScanFailureGuard()
-        repeat(2) { assertFalse(guard.shouldPause(LiveHealthStatus.UNKNOWN)) }
-        assertFalse(guard.shouldPause(LiveHealthStatus.ACTIVE))
-        repeat(2) { assertFalse(guard.shouldPause(LiveHealthStatus.UNKNOWN)) }
-        assertTrue(guard.shouldPause(LiveHealthStatus.UNKNOWN))
-    }
-
-    @Test fun firstChecksSampleProvidersWithoutLosingOrDuplicatingChannels() {
-        fun source(provider: String, id: String) = LiveChannelSource(
-            StreamingService(id = provider, name = provider, url = "https://example.test"),
-            LiveChannel(id = id, name = id, path = "/$id", logoUrl = "")
-        )
-        val sources = listOf(source("a", "1"), source("a", "2"), source("a", "3"),
-            source("b", "1"), source("b", "2"), source("c", "1"))
-        val ordered = interleaveLiveSources(sources)
-        assertEquals(listOf("a:1", "b:1", "c:1", "a:2", "b:2", "a:3"), ordered.map(::liveChannelKey))
-        assertEquals(sources.toSet(), ordered.toSet())
-        assertTrue(interleaveLiveSources(emptyList()).isEmpty())
-    }
 }

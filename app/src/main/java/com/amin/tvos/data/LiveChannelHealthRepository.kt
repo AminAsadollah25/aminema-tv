@@ -1,6 +1,7 @@
 package com.amin.tvos.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.amin.tvos.data.model.LiveChannelHealth
 import com.amin.tvos.data.model.LiveHealthStatus
 import kotlinx.coroutines.Dispatchers
@@ -13,15 +14,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-data class LiveHealthRefreshState(
-    val running: Boolean = false,
-    val completed: Int = 0,
-    val total: Int = 0,
-    val inconclusive: Boolean = false,
-    val waitingForApp: Boolean = false,
-    val silenceUnavailable: Boolean = false
-)
-
 /** Persists only channel health and timestamps; no page, media or token data is stored. */
 class LiveChannelHealthRepository(context: Context) {
 
@@ -32,10 +24,8 @@ class LiveChannelHealthRepository(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val _health = MutableStateFlow(loadHealth())
-    private val _refreshState = MutableStateFlow(LiveHealthRefreshState())
 
     val health: StateFlow<Map<String, LiveChannelHealth>> = _health.asStateFlow()
-    val refreshState: StateFlow<LiveHealthRefreshState> = _refreshState.asStateFlow()
 
     suspend fun record(
         key: String,
@@ -48,9 +38,7 @@ class LiveChannelHealthRepository(context: Context) {
                 this[key] = reconcileLiveHealth(this[key], status, now, definitiveFailure)
             }.toMap()
             withContext(Dispatchers.IO) {
-                preferences.edit()
-                    .putString(HEALTH_KEY, json.encodeToString(next))
-                    .apply()
+                preferences.edit { putString(HEALTH_KEY, json.encodeToString(next)) }
             }
             // Publish under the same lock as persistence so an older probe result
             // cannot overwrite a concurrently confirmed user playback.
@@ -58,11 +46,16 @@ class LiveChannelHealthRepository(context: Context) {
         }
     }
 
-    fun isFresh(key: String, now: Long = System.currentTimeMillis()): Boolean =
-        liveHealthIsFresh(_health.value[key], now)
-
-    fun setRefreshState(state: LiveHealthRefreshState) {
-        _refreshState.value = state
+    suspend fun retainOnly(keys: Set<String>) {
+        mutex.withLock {
+            val current = _health.value
+            val next = current.filterKeys { it in keys }
+            if (next.size == current.size) return
+            withContext(Dispatchers.IO) {
+                preferences.edit { putString(HEALTH_KEY, json.encodeToString(next)) }
+            }
+            _health.value = next
+        }
     }
 
     private fun loadHealth(): Map<String, LiveChannelHealth> = runCatching {

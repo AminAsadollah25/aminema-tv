@@ -34,22 +34,3 @@ internal fun liveHealthIsFresh(value: LiveChannelHealth?, now: Long): Boolean {
     val timestamp = value?.let { maxOf(it.checkedAt, it.lastAttemptAt) } ?: return false
     return timestamp > 0L && now - timestamp in 0 until 30 * 60 * 1_000L
 }
-
-/** Sample different providers before treating repeated failures as a scanner problem. */
-internal fun interleaveLiveSources(sources: List<LiveChannelSource>): List<LiveChannelSource> {
-    val groups = sources.groupBy { it.service.id }.values.toList()
-    return buildList {
-        repeat(groups.maxOfOrNull { it.size } ?: 0) { index ->
-            groups.forEach { group -> group.getOrNull(index)?.let { add(it) } }
-        }
-    }
-}
-
-internal class LiveScanFailureGuard {
-    private var consecutiveUnknown = 0
-
-    fun shouldPause(status: LiveHealthStatus): Boolean {
-        consecutiveUnknown = if (status == LiveHealthStatus.ACTIVE) 0 else consecutiveUnknown + 1
-        return consecutiveUnknown >= 3
-    }
-}

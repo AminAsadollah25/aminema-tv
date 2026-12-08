@@ -1,5 +1,16 @@
 # سند فنی مداوم Aminema
 
+## 0.27.2/code76 — پایداری پخش زنده
+
+- `BrowserActivity`: پس از probe اول (۴٫۲ ثانیه) دو probe دیگر هر ۴ ثانیه (`LIVE_SLOW_START_PASSES`)، سپس `openBackupLiveRoute()` یک‌بار و بعد «تلاش دوباره». `armVideo` در اسکریپت coordinator روی `error` (capture، تا خطای `<source>` هم گرفته شود) و `ended` تا ۴ بار `load()+play()` می‌کند؛ شمارنده پس از ۲۰ ثانیه پخش صفر می‌شود. دلیل: HLS بومی اندروید (هم در WebView) با شکست یک segment برای همیشه متوقف می‌شود.
+- `PublicLivePlayer` روی Media3 ExoPlayer (`media3-exoplayer(-hls):1.5.1`): User-Agent همان WebView، redirect بین پروتکل‌ها، تا ۳ بازیابی، `BEHIND_LIVE_WINDOW` → پرش به لبهٔ زنده. قطعی فقط ۴۰۴/۴۱۰ یا فرمت پشتیبانی‌نشده. هیچ کوکی یا هدر ارائه‌دهنده فرستاده نمی‌شود. هر شکست مسیر عمومی اول منبع دوم را امتحان می‌کند.
+- اسکنر پنهان (`LiveChannelHealthProbe`، صف coordinator، `LiveScanFailureGuard`، `interleaveLiveSources`، `deduplicateLiveChannels`) از 0.25.0 صدا زده نمی‌شد و حذف شد. وضعیت فقط از پخش واقعی ثبت می‌شود؛ `retainOnly` کلیدهای مسیرهای حذف‌شده را پاک می‌کند.
+- تأیید پخش زنده در اسکریپت coordinator: رویداد `playing` دیگر کافی نیست؛ `timeupdate` باید `currentTime` را دست‌کم ۱ ثانیه جلو ببرد و `probe()` پیشرفت بین دو فراخوانی می‌خواهد. دلیل: پراکسی‌های خراب یک فریم می‌دهند و می‌ایستند.
+- `isOfflineSlate`: ویدیویی که نام فایلش `offline` دارد (BabakTV آخر فهرست منابعش `OfflineServer…mp4` می‌گذارد) پخش حساب نمی‌شود؛ `AminLiveOverlay.offline(generation)` → `acknowledgeLiveOffline` وضعیت را UNKNOWN می‌کند و یک‌بار `openBackupLiveRoute()`. آدرس فقط داخل صفحه خوانده می‌شود و ذخیره یا فرستاده نمی‌شود.
+- کاتالوگ: ۳۲ مسیر `parsatv-gem-*`/`parsatv-mifa-*` و چهار مسیر `babaktv-gem-*` حذف شد (۲۵۳ مسیر)؛ دستهٔ خالی «گروه جم» خودکار پنهان می‌شود. `verifiedGemRoutes` عمداً ماند تا اگر مسیری برگشت، ادغام دوباره کار کند.
+- `LiveTvActivity`: بازگرداندن فوکوس تا ۳ فریم صبر می‌کند تا `requestFocusFromTouch` فوکوس را روی دکمهٔ بازگشت نگذارد.
+- آزمون: ساعت امولاتور را با `adb shell cmd network_time_update_service force_refresh` درست کنید؛ ساعت عقب‌مانده OCSP را رد می‌کند و نتیجه را بی‌اعتبار.
+
 ## 0.27.1/code75 — تریلر روی WebView قدیمی، دارایی‌های فشرده
 
 - `InlineFilmRoozTrailer`: `mediaPlaybackRequiresUserGesture=false` از ابتدا (تغییر بعدی روی صفحهٔ باز اثر ندارد). صفحهٔ تریلر `autostart=false` است و play فقط از poll می‌آید؛ بدون native mute، poll اول فقط mute می‌کند و poll بعدی play. حالت گیرکرده (`buffering` + `video.paused` + `readyState>=3`) دوباره `jw.play(true)` و `video.play()` می‌گیرد. سقف poll ۶۰ و مهلت کل ۳۰ ثانیه.

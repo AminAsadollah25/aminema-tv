@@ -75,7 +75,7 @@ private val persianCategoriesBySlug = buildMap<String, LiveChannelCategory> {
     add(
         LiveChannelCategory.PERSIAN_MUSIC,
         "avang-tv", "radio-javan-tv", "pmc", "navahang-tv", "sun-music", "afn-music",
-        "mifa-music", "mifa-music-plus", "afn-tv", "pmc-royale"
+        "afn-tv", "pmc-royale"
     )
     add(LiveChannelCategory.PERSIAN_SPORT, "grand-sport", "aio-sport")
     add(LiveChannelCategory.PERSIAN_KIDS, "ava-family", "4u-family", "grand-toon")

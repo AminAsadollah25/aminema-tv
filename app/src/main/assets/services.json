@@ -257,7 +257,7 @@
           "id": "omroep-brabant",
           "name": "Omroep Brabant",
           "path": "https://d3slqp9xhts6qb.cloudfront.net/live/omroepbrabant/tv/index.m3u8",
-          "logoUrl": "https://i.imgur.com/KLYsKKC.png",
+          "logoUrl": "",
           "category": "world_general",
           "countryCode": "NL",
           "languageCode": "nl",
@@ -946,216 +946,6 @@
           "category": "persian"
         },
         {
-          "id": "parsatv-gem-tv",
-          "name": "GEM TV",
-          "path": "/name=GEM-TV",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemtv1.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-series",
-          "name": "GEM Series",
-          "path": "/name=GEM-Series",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemseries.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-mifa-music",
-          "name": "Mifa Music",
-          "path": "/name=Mifa-Music",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemmifa.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-az",
-          "name": "GEM AZ",
-          "path": "/name=GEM-AZ",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemaz.jpg",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-24b",
-          "name": "GEM 24B",
-          "path": "/name=GEM-24B",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemgrouptv.jpg",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-music",
-          "name": "GEM Music",
-          "path": "/name=GEM-Music",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemtv.jpg",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-life",
-          "name": "GEM Life",
-          "path": "/name=GEM-Life",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemlife.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-film",
-          "name": "GEM Film",
-          "path": "/name=GEM-Film",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemfilm.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-rubix",
-          "name": "GEM Rubix",
-          "path": "/name=GEM-Rubix",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemrubix.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-river",
-          "name": "GEM River",
-          "path": "/name=GEM-River",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemriver.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-junior",
-          "name": "GEM Junior",
-          "path": "/name=GEM-Junior",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemjunior.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-kids",
-          "name": "GEM Kids",
-          "path": "/name=GEM-Kids",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemkids.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-classic",
-          "name": "GEM Classic",
-          "path": "/name=GEM-Classic",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemclassic.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-drama",
-          "name": "GEM Drama",
-          "path": "/name=GEM-Drama",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemdrama.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-comedy",
-          "name": "GEM Comedy",
-          "path": "/name=GEM-Comedy",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemcomedy.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-entertainment",
-          "name": "GEM Entertainment",
-          "path": "/name=GEM-Entertainment",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gementertainment.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-onyx",
-          "name": "GEM Onyx",
-          "path": "/name=GEM-Onyx",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemonyx.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-bollywood",
-          "name": "GEM Bollywood",
-          "path": "/name=GEM-Bollywood",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gembollywood.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-fit",
-          "name": "GEM Fit",
-          "path": "/name=GEM-Fit",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemfit.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-nature",
-          "name": "GEM Nature",
-          "path": "/name=GEM-Nature",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemnature.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-food",
-          "name": "GEM Food",
-          "path": "/name=GEM-Food",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemfood.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-pixel",
-          "name": "GEM Pixel",
-          "path": "/name=GEM-Pixel",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemtv.jpg",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-sport",
-          "name": "GEM Sport",
-          "path": "/name=GEM-Sport",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemsport.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-mifa-music-plus",
-          "name": "Mifa Music Plus",
-          "path": "/name=Mifa-Music-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemmifaplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-tv-plus",
-          "name": "GEM TV Plus",
-          "path": "/name=GEM-TV-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemtvplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-series-plus",
-          "name": "GEM Series Plus",
-          "path": "/name=GEM-Series-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemseriesplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-drama-plus",
-          "name": "GEM Drama Plus",
-          "path": "/name=GEM-Drama-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemdrama.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-river-plus",
-          "name": "GEM River Plus",
-          "path": "/name=GEM-River-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemriverplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-rubix-plus",
-          "name": "GEM Rubix Plus",
-          "path": "/name=GEM-Rubix-Plus",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemrubixplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-documentary",
-          "name": "GEM Documentary",
-          "path": "/name=GEM-Documentary",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemdocumentary.png",
-          "category": "persian"
-        },
-        {
           "id": "parsatv-royal-tv",
           "name": "Royal TV",
           "path": "/name=Royal-TV",
@@ -1475,20 +1265,6 @@
           "name": "Afra Series",
           "path": "/name=Afra-Series",
           "logoUrl": "https://www.parsatv.com/index_files/channels/afraseries.jpg",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-travel",
-          "name": "GEM Travel",
-          "path": "/name=GEM-Travel",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemtravel.png",
-          "category": "persian"
-        },
-        {
-          "id": "parsatv-gem-academy",
-          "name": "GEM Academy",
-          "path": "/name=GEM-Academy",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemgroup.jpg",
           "category": "persian"
         },
         {
@@ -2247,34 +2023,6 @@
     "resumeButtonTextPatterns": [],
     "liveTv": {
       "channels": [
-        {
-          "id": "babaktv-gem-series-plus",
-          "name": "GEM Series Plus",
-          "path": "https://babaktv.com/embed/gem-series-plus-link01/",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemseriesplus.png",
-          "category": "persian"
-        },
-        {
-          "id": "babaktv-gem-series",
-          "name": "GEM Series",
-          "path": "https://babaktv.com/embed/gem-series-link01/",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemseries.png",
-          "category": "persian"
-        },
-        {
-          "id": "babaktv-gem-river",
-          "name": "GEM River",
-          "path": "https://babaktv.com/embed/gem-river-link01/",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemriver.png",
-          "category": "persian"
-        },
-        {
-          "id": "babaktv-gem-rubix",
-          "name": "GEM Rubix",
-          "path": "https://babaktv.com/embed/gem-rubix-link01/",
-          "logoUrl": "https://www.parsatv.com/index_files/channels/gemrubix.png",
-          "category": "persian"
-        },
         {
           "id": "babaktv-247-box",
           "name": "247 Box TV",

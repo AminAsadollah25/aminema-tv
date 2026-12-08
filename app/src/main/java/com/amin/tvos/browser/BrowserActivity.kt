@@ -99,6 +99,8 @@ open class BrowserActivity : ComponentActivity() {
         private const val EXTRA_SM_QUALITY = "sm_quality"
         private const val EXTRA_SM_EPISODE = "sm_episode"
         private const val PLAYBACK_PREPARATION_TIMEOUT_MS = 20_000L
+        private const val LIVE_SLOW_START_PASSES = 2
+        private const val LIVE_SLOW_START_STEP_MS = 4_000L
         private const val ACTION_RETRY_COOLDOWN_MS = 850L
 
         fun intent(
@@ -196,6 +198,8 @@ open class BrowserActivity : ComponentActivity() {
     private var livePlayerAttemptIndex = -1
     private var livePlayerAttemptToken = 0L
     private var liveFallbackScheduledToken = Long.MIN_VALUE
+    private var liveSlowStartPasses = 0
+    private var liveOfflineGeneration = Long.MIN_VALUE
     private var livePlayerSelectionApplied = false
     private var requestedResumeStrategy: ResumeStrategy? = null
     private var requestedActionButtonPatterns: List<String> = emptyList()
@@ -447,6 +451,7 @@ open class BrowserActivity : ComponentActivity() {
         liveEmbedFallbackUsed = false
         livePlayerSelectionApplied = false
         liveFallbackScheduledToken = Long.MIN_VALUE
+        liveSlowStartPasses = 0
         requestedLivePlayerId = null
         livePlayerCandidates = emptyList()
         livePlayerAttemptIndex = -1
@@ -486,7 +491,7 @@ open class BrowserActivity : ComponentActivity() {
                 if (generation == liveTuneGeneration && !isFinishing && !isDestroyed) {
                     livePlaybackConfirmed = false
                     recordLiveFailure(definitive)
-                    if (!definitive || !openBackupLiveRoute()) {
+                    if (!openBackupLiveRoute()) {
                         livePreviewFrame?.markInterrupted()
                         livePrePlayOverlay?.showManualStart()
                     }
@@ -1369,6 +1374,25 @@ open class BrowserActivity : ComponentActivity() {
                 }
             }
         }
+
+        /** The embed gave up on every real source and switched to its offline clip. */
+        @JavascriptInterface
+        fun offline(generation: String) {
+            runOnUiThread {
+                if (publicLivePlayer == null && !liveGuideAwaitingPage) {
+                    generation.toLongOrNull()?.let(::acknowledgeLiveOffline)
+                }
+            }
+        }
+    }
+
+    private fun acknowledgeLiveOffline(generation: Long) {
+        if (generation != liveTuneGeneration || liveOfflineGeneration == generation || isFinishing || isDestroyed) return
+        if (livePreviewFrame == null || !liveTheaterModeRequested) return
+        liveOfflineGeneration = generation
+        activeLiveChannelKey?.let { app.liveChannelHealthCoordinator.recordPlaybackFailure(it, definitive = false) }
+        // The page keeps showing its own "server offline" clip when there is no backup.
+        openBackupLiveRoute()
     }
 
     private fun acknowledgeLivePlaying(generation: Long) {
@@ -2313,11 +2337,24 @@ open class BrowserActivity : ComponentActivity() {
         ) return
         val nextIndex = livePlayerAttemptIndex + 1
         if (nextIndex >= livePlayerCandidates.size) {
+            // Older TV boxes often need 6-12 s before an HLS stream renders its first
+            // frame. Keep watching the same player for a while before declaring it stuck.
+            if (liveSlowStartPasses < LIVE_SLOW_START_PASSES) {
+                liveSlowStartPasses += 1
+                view.postDelayed({
+                    if (token != livePlayerAttemptToken || livePlaybackConfirmed || isFinishing || isDestroyed) {
+                        return@postDelayed
+                    }
+                    probeLivePlayer(view) { ready -> if (!ready) advanceToNextLivePlayer(view, token) }
+                }, LIVE_SLOW_START_STEP_MS)
+                return
+            }
             // Keep the optimized player in place and offer one explicit retry. This is
-            // preferable to looping over unrelated JW/HLS engine names or opening a
-            // second, ad-heavy provider page.
+            // preferable to looping over unrelated JW/HLS engine names. A station that
+            // has a second, independent route tries that route once first.
             if (livePreviewFrame == null || !errorView.isShown) {
                 recordLiveFailure(definitive = false)
+                if (livePreviewFrame != null && openBackupLiveRoute()) return
                 livePrePlayOverlay?.showManualStart()
             }
             return
@@ -2439,6 +2476,18 @@ open class BrowserActivity : ComponentActivity() {
                   return result;
                 }
 
+                var offlineReported = false;
+                function notifyOffline() {
+                  if (offlineReported) return;
+                  offlineReported = true;
+                  try {
+                    var host = window.top || window;
+                    if (host.AminLiveOverlay && host.AminLiveOverlay.offline) {
+                      host.AminLiveOverlay.offline('$liveTuneGeneration');
+                    }
+                  } catch (_) {}
+                }
+
                 function notifyPlaying() {
                   if (confirmed) return;
                   confirmed = true;
@@ -2450,12 +2499,55 @@ open class BrowserActivity : ComponentActivity() {
                   } catch (_) {}
                 }
 
+                // Some embeds end their source list with a looping "server offline"
+                // clip. Playing that clip is not a working channel. The source is only
+                // read here to recognise the file name; it is never stored or sent.
+                function isOfflineSlate(video) {
+                  try {
+                    var src = String(video.currentSrc || video.src || '');
+                    var name = src.split(/[?#]/)[0].split('/').pop() || '';
+                    return /offline/i.test(name);
+                  } catch (_) { return false; }
+                }
+
                 function armVideo(video) {
                   if (!video || armedVideos.has(video)) return;
                   armedVideos.add(video);
-                  video.addEventListener('playing', notifyPlaying);
+                  // Android's native HLS player stops for good when one segment fails to
+                  // load. Reload the same source a few times, also during playback.
+                  var recoveries = 0;
+                  var recoveryTimer = 0;
+                  function recover() {
+                    if (recoveries >= 4 || recoveryTimer) return;
+                    recoveries += 1;
+                    recoveryTimer = setTimeout(function() {
+                      recoveryTimer = 0;
+                      try {
+                        video.load();
+                        var again = video.play();
+                        if (again && again.catch) again.catch(function() {});
+                      } catch (_) {}
+                    }, 1200 * recoveries);
+                  }
+                  video.addEventListener('error', recover, true);
+                  video.addEventListener('ended', recover);
+                  video.addEventListener('playing', function() {
+                    setTimeout(function() {
+                      if (!video.paused && !video.error) recoveries = 0;
+                    }, 20000);
+                  });
+                  // A 'playing' event alone is not proof: broken streams often fire it,
+                  // show one frame and freeze. Confirm only after a second of real progress.
+                  var progressFrom = null;
+                  video.addEventListener('emptied', function() { progressFrom = null; });
+                  video.addEventListener('loadstart', function() {
+                    if (isOfflineSlate(video)) notifyOffline();
+                  });
                   video.addEventListener('timeupdate', function() {
-                    if (!video.paused && video.readyState >= 2) notifyPlaying();
+                    if (video.paused || video.readyState < 2 || isOfflineSlate(video)) return;
+                    var t = Number(video.currentTime || 0);
+                    if (progressFrom == null || t < progressFrom) { progressFrom = t; return; }
+                    if (t >= progressFrom + 1) notifyPlaying();
                   });
                 }
 
@@ -2477,13 +2569,13 @@ open class BrowserActivity : ComponentActivity() {
                     var doc = win.document;
                     var videoPlaying = Array.from(doc.querySelectorAll('video')).some(function(video) {
                       if (!visible(video)) return false;
+                      if (isOfflineSlate(video)) { notifyOffline(); return false; }
                       armVideo(video);
                       var now = Number(video.currentTime || 0);
                       var before = lastTimes.get(video);
                       lastTimes.set(video, now);
-                      var frames = Number(video.webkitDecodedFrameCount || 0);
                       return !video.paused && video.readyState >= 2 &&
-                        (frames > 0 || now > 0 || (before != null && now > before + 0.04));
+                        before != null && now > before + 0.04;
                     });
                     if (videoPlaying) return true;
                     return jwPlayers(win).some(function(player) {

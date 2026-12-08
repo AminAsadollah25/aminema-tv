@@ -69,6 +69,7 @@ import com.amin.tvos.data.isCuratedPublicLiveRoute
 import com.amin.tvos.data.liveStationStatus
 import com.amin.tvos.data.liveChannelMatchesScope
 import com.amin.tvos.data.liveChannelSections
+import com.amin.tvos.data.liveChannelKey
 import com.amin.tvos.data.liveChannelSources
 import com.amin.tvos.data.liveHealthIsFresh
 import com.amin.tvos.data.liveStations
@@ -177,6 +178,9 @@ class LiveTvActivity : BrowserActivity() {
         var showCategories by remember { mutableStateOf(false) }
         val firstFocus = remember { FocusRequester() }
         val sources = remember(services) { liveChannelSources(services) }
+        LaunchedEffect(sources) {
+            app.liveChannelHealthCoordinator.retainOnly(sources.map(::liveChannelKey).toSet())
+        }
         val stations = remember(sources, freshHealth) { liveStations(sources, freshHealth) }
         val scoped = remember(stations, scope) { stations.filter { liveChannelMatchesScope(it.primary, scope) } }
         val sections = remember(scoped, scope) { liveChannelSections(scoped, scope) }
@@ -191,9 +195,13 @@ class LiveTvActivity : BrowserActivity() {
         }
         LaunchedEffect(focusReturn) {
             if (focusReturn == 0) return@LaunchedEffect
-            withFrameNanos { }
-            val restored = runCatching { selectedFocus.requestFocus() }.isSuccess
-            if (!restored) runCatching { firstFocus.requestFocus() }
+            // The selected row may attach its requester one frame later. Never leave focus
+            // on the first focusable view (the Back arrow): OK would then close Live TV.
+            repeat(3) {
+                withFrameNanos { }
+                if (runCatching { selectedFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+            runCatching { firstFocus.requestFocus() }
         }
         Column(
             Modifier.fillMaxSize()

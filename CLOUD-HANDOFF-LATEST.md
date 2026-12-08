@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.27.2/code76 — پخش زندهٔ پایدارتر
+
+دامنه: `RELEASE_NOTES_0.27.2.md` و `TEST_REPORT_0.27.2.md`؛ داده‌های ممیزی در `~/AminemaWork/live-audit-2026-12-07/`. انتشار: [v0.27.2](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.27.2). مرحلهٔ بعد: تأیید روی باکس واقعی (و درست بودن ساعت باکس). گروه GEM/MIFA کامل حذف شد (۲۵۳ مسیر). Persiana Sports 1–4 هنوز در فهرست است ولی منبعش خراب است.
+
 ## 0.27.1/code75 — تریلر روی باکس قدیمی، APK سبک‌تر
 
 دامنه: `RELEASE_NOTES_0.27.1.md` و `TEST_REPORT_0.27.1.md`. انتشار: [v0.27.1](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.27.1). مرحلهٔ بعد: تأیید تریلر روی باکس واقعی؛ سپس حذف مسیر قدیمی قسمت‌ها (`SeriesPilotNavigator.kt`، `EpisodeNavigator.kt`) که با `HERO_EPISODE_PICKER=true` دیگر رسم نمی‌شود.

@@ -15,8 +15,8 @@ android {
         applicationId = "com.amin.tvos"
         minSdk = 28          // Android 9+
         targetSdk = 35
-        versionCode = 75
-        versionName = "0.27.1"
+        versionCode = 76
+        versionName = "0.27.2"
     }
 
     androidResources {
@@ -110,6 +110,10 @@ dependencies {
     // Persistence
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
+
+    // Native player for the curated public HLS channels (ID3, fMP4, retries)
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
 
     // Modern WebView helpers
     implementation("androidx.webkit:webkit:1.12.0")
