@@ -1,5 +1,13 @@
 # سند فنی مداوم Aminema
 
+## 0.29.3/code81 — `FilmRoozPerson`، `PersonActivity`، دو قاعدهٔ منبع
+
+- **قاعدهٔ پخش — `SpotlightItem.preferDubbedSource(playable)`** (`SpotlightModels.kt`): در `SpotlightActivity.onCreate` و `HomeScreen.spotlightForCatalog`. نسخهٔ دوبلهٔ هم‌نوع و قابل پخش: FilmRooz اول، بعد منبع فعلی، بعد هر کدام. با resume/CONTINUE/`episodeAction` یا کمتر از دو variant دست نمی‌زند.
+- **قاعدهٔ اطلاعات — `SpotlightItem.withFilmRoozInfo(metadata)`**: `SpotlightActivity.filmRoozInfo` رکورد کش‌شدهٔ variant فیلم روز است و روی آیتم نمایش اعمال می‌شود (خلاصه، سال، ژانر، امتیاز، مدت، کشور، زبان، کارگردان، بازیگران، جوایز)؛ رکورد منبع پخش فقط خالی‌ها را پر می‌کند. `contentUrl`/`serviceId` (پخش) دست نمی‌خورد. این دو قاعده را یکی نکنید.
+- **`data/FilmRoozPerson.kt`:** `/archive/person/<id>/<slug>/[N/]`، ۸ کارت در صفحه (جدید به قدیم). کارت‌ها با `postMeta">` جدا می‌شوند؛ نقش از `div.bg-light` (`Name as Character` یا `Name / شغل`)؛ دوبله `<span class='badge badge-gray'>دوبله</span>`؛ «ناموجود»؛ عکس بزرگ `/img/762-1142/cast/…` فقط صفحهٔ ۱. خواندن مثل `FilmRoozTrailerLookup` (کوکی WebView، DESKTOP UA، بدون redirect، ≤۶۰۰KB). فقط https هم‌دامنهٔ سرویس.
+- **`ui/person/PersonActivity.kt`:** صفحهٔ ۱ اول، بقیه تا ۱۵ صفحه با Semaphore(3). هر کارت با `CrossSourceTitles.widen` به نسخهٔ مای‌موویز وصل می‌شود (دوبله/قابل تماشا). بدون پروفایل فیلم روز → جست‌وجوی نام در cast/directors کتابخانه.
+- ورود: `HeroCreditLine` در `SpotlightScreen` هر نام را `FocusableCard(flat)` می‌کند (`onOpenPerson`). وقتی تریلر داخل صفحه پخش می‌شود، خلاصه و بازیگرها (طبق طراحی قبلی) پنهان‌اند.
+
 ## 0.29.2/code80 — `CrossSourceTitles`
 
 - **`data/CrossSourceDubbing.kt` → `CrossSourceTitles`:** `index()` همهٔ رکوردهای FilmRooz و MyMoviz را با «نوع:عنوان نرمال» نگه می‌دارد؛ `widen()` اگر گروه canonical فعلی کمتر از دو منبع دارد، با `CanonicalLibrary.canonicalize` (همان قواعد IMDb/سال/بازیگران) گروه کامل‌تر می‌سازد. `HomeScreen.spotlightForCatalog` از آن استفاده می‌کند.

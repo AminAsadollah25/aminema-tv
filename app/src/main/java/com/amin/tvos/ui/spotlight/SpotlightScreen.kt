@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -111,6 +112,7 @@ import com.amin.tvos.data.model.SourceVariant
 import com.amin.tvos.data.model.SpotlightAction
 import com.amin.tvos.data.model.SpotlightItem
 import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.data.model.PersonRef
 import com.amin.tvos.ui.components.LargeTitlePoster
 import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.components.blurredBackdropModel
@@ -151,6 +153,8 @@ fun SpotlightScreen(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSourceSelected: (SourceVariant) -> Unit = {},
+    /** Opens a credited person's page (director = true for the director line). */
+    onOpenPerson: ((PersonRef, Boolean) -> Unit)? = null,
     onAction: (SpotlightAction) -> Unit
 ) {
     val primaryFocus = remember { FocusRequester() }
@@ -620,7 +624,7 @@ fun SpotlightScreen(
                                                 }
                                             }
                                             // Same width as the synopsis: clear of the poster.
-                                            HeroCredits(item, Modifier.padding(top = 16.dp).fillMaxWidth(0.64f))
+                                            HeroCredits(item, onOpenPerson, Modifier.padding(top = 16.dp).fillMaxWidth(0.64f))
                                         }
                                     }
                                     Spacer(Modifier.height(22.dp))
@@ -757,9 +761,10 @@ private object SeriesFocusScroll : BringIntoViewSpec {
  * replaces the old sections under the fold, so the whole page fits one screen without scrolling.
  */
 @Composable
-private fun HeroCredits(item: SpotlightItem, modifier: Modifier = Modifier) {
-    val directors = item.directors.map { it.name }.filter { it.isNotBlank() }.distinct().take(2)
-    val cast = item.cast.map { it.name }.filter { it.isNotBlank() && it !in directors }.distinct().take(3)
+private fun HeroCredits(item: SpotlightItem, onOpenPerson: ((PersonRef, Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+    val directors = item.directors.filter { it.name.isNotBlank() }.distinctBy { it.name }.take(2)
+    val directorNames = directors.map { it.name }.toSet()
+    val cast = item.cast.filter { it.name.isNotBlank() && it.name !in directorNames }.distinctBy { it.name }.take(3)
     if (directors.isEmpty() && cast.isEmpty()) return
     val portraits = (item.directors.take(1) + item.cast).filter { it.imageUrl.isNotBlank() }
         .distinctBy { it.name }.take(4)
@@ -790,24 +795,40 @@ private fun HeroCredits(item: SpotlightItem, modifier: Modifier = Modifier) {
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (directors.isNotEmpty()) HeroCreditLine("کارگردان", directors)
-            if (cast.isNotEmpty()) HeroCreditLine("بازیگران", cast)
+            if (directors.isNotEmpty()) HeroCreditLine("کارگردان", directors, true, onOpenPerson)
+            if (cast.isNotEmpty()) HeroCreditLine("بازیگران", cast, false, onOpenPerson)
         }
     }
 }
 
+/** Each name opens that person's page; without a handler the line stays plain text. */
 @Composable
-private fun HeroCreditLine(role: String, names: List<String>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(role, color = TextSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-        Text(
-            names.joinToString("، "),
+private fun HeroCreditLine(role: String, people: List<PersonRef>, director: Boolean, onOpenPerson: ((PersonRef, Boolean) -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(role, color = TextSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(end = 4.dp))
+        if (onOpenPerson == null) Text(
+            people.joinToString("، ") { it.name },
             color = TextPrimary.copy(alpha = 0.92f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
+        ) else people.forEachIndexed { index, person ->
+            if (index > 0) Text("،", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+            FocusableCard(shape = AminShapes.Control, flat = true, focusedScale = 1.04f,
+                onClick = { onOpenPerson(person, director) }) { focused ->
+                Text(
+                    person.name,
+                    color = if (focused) LocalContentColor.current else TextPrimary.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
     }
 }
 

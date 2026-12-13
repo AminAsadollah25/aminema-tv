@@ -61,6 +61,7 @@ import com.amin.tvos.data.model.QuickLink
 import com.amin.tvos.data.model.ResumeStrategy
 import com.amin.tvos.data.model.SpotlightAction
 import com.amin.tvos.data.model.SpotlightItem
+import com.amin.tvos.data.model.preferDubbedSource
 import com.amin.tvos.data.model.StreamingService
 import com.amin.tvos.ui.components.FeaturedBannerCard
 import com.amin.tvos.ui.components.FocusableCard
@@ -375,7 +376,7 @@ internal fun HomeScreen(
                 services.firstOrNull { it.id == selected.serviceId }?.directPlay != null,
             canonicalId = canonical?.canonicalId.orEmpty(),
             sourceVariants = canonical?.variants.orEmpty()
-        )
+        ).preferDubbedSource { id -> services.firstOrNull { it.id == id }?.let { it.directPlay != null } }
     }
 
     fun spotlightForMovie(item: MovieItem): SpotlightItem {

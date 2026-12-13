@@ -206,3 +206,53 @@ fun SpotlightItem.withPlaybackSource(
         actionButtonTextPatterns = emptyList()
     )
 }
+
+/**
+ * The Persian dub is always the default source: when both FilmRooz and MyMoviz have it,
+ * FilmRooz wins; when only one has it, that one; with no dubbed copy the chosen source stays.
+ * Anything already tied to a source stays put: resuming, a chosen episode, or a remembered
+ * player position. [playable] says whether Aminema can play a provider (and whether it has
+ * one-click play); null means it cannot.
+ */
+fun SpotlightItem.preferDubbedSource(playable: (providerId: String) -> Boolean?): SpotlightItem {
+    if (sourceVariants.size < 2 || resumePosition > 0L || autoResume ||
+        primaryAction == SpotlightAction.CONTINUE || episodeAction.isNotBlank()
+    ) return this
+    fun isCurrent(variant: SourceVariant) =
+        com.amin.tvos.data.ContentMetadataPolicy.isSameTopLevelPage(variant.item.contentUrl, contentUrl)
+    val dubbed = sourceVariants.filter { variant ->
+        variant.item.hasPersianDub && variant.item.kind == kind && playable(variant.providerId) != null
+    }
+    val target = dubbed.firstOrNull { it.providerId == "filmrooz" }
+        ?: dubbed.firstOrNull(::isCurrent)
+        ?: dubbed.firstOrNull()
+        ?: return this
+    if (isCurrent(target)) return this
+    return withPlaybackSource(target, providerSupportsDirectPlay = playable(target.providerId) == true)
+}
+
+/**
+ * The info rule, separate from the playback rule: what the title page shows (synopsis, score,
+ * genres, year, runtime, credits) comes from FilmRooz first; the playing source's own record
+ * (e.g. the dubbed MyMoviz copy chosen by [preferDubbedSource]) only fills what FilmRooz lacks.
+ * [filmRooz] is FilmRooz's cached record of the same title, null when it has none.
+ */
+fun SpotlightItem.withFilmRoozInfo(filmRooz: TitleMetadata?): SpotlightItem {
+    if (filmRooz == null || serviceId == "filmrooz") return this
+    val info = copy(
+        summary = filmRooz.summary.ifBlank { summary },
+        year = filmRooz.year.ifBlank { year },
+        genres = filmRooz.genres.ifEmpty { genres },
+        rating = filmRooz.rating.ifBlank { rating },
+        runtime = filmRooz.runtime.ifBlank { runtime },
+        country = filmRooz.country.ifBlank { country },
+        language = filmRooz.language.ifBlank { language },
+        directors = filmRooz.directors.ifEmpty { directors },
+        cast = filmRooz.cast.ifEmpty { cast },
+        awards = filmRooz.awards.ifEmpty { awards },
+        detailPosterUrl = detailPosterUrl.ifBlank { filmRooz.detailPosterUrl },
+        backdropUrl = backdropUrl.ifBlank { filmRooz.backdropUrl },
+        hasPersianSubtitle = hasPersianSubtitle || filmRooz.hasPersianSubtitle
+    )
+    return if (info == this) this else info
+}

@@ -25,11 +25,13 @@ import com.amin.tvos.data.model.Season
 import com.amin.tvos.data.model.SpotlightAction
 import com.amin.tvos.data.model.SpotlightItem
 import com.amin.tvos.data.model.SourceVariant
+import com.amin.tvos.data.model.preferDubbedSource
 import com.amin.tvos.data.model.TitleMetadata
 import com.amin.tvos.data.model.defaultSpotlightAction
 import com.amin.tvos.data.model.isDecisionComplete
 import com.amin.tvos.data.model.withMetadata
 import com.amin.tvos.data.model.withPlaybackSource
+import com.amin.tvos.data.model.withFilmRoozInfo
 import com.amin.tvos.ui.theme.AminTvTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -45,6 +47,8 @@ class SpotlightActivity : ComponentActivity() {
     private val app get() = application as AminTvApp
     private var spotlightItem by mutableStateOf<SpotlightItem?>(null)
     private var metadataLoading by mutableStateOf(false)
+    /** FilmRooz's record of this title: the info page reads it first, whatever source plays. */
+    private var filmRoozInfo by mutableStateOf<TitleMetadata?>(null)
     private var metadataLoader: SpotlightMetadataLoader? = null
     private var sheydaMetadataLoader: SheydaMetadataLoader? = null
     private val publicMetadataEnricher = PublicTitleMetadataEnricher()
@@ -63,7 +67,9 @@ class SpotlightActivity : ComponentActivity() {
             finish()
             return
         }
-        val initialItem = decodedItem.withProviderCapabilities()
+        val initialItem = decodedItem
+            .preferDubbedSource { id -> app.servicesRepository.findById(id)?.let { it.directPlay != null } }
+            .withProviderCapabilities()
         spotlightItem = initialItem
         if (supportsNativeEpisodeNavigator(initialItem)) {
             showEpisodeNavigator = true
@@ -74,7 +80,7 @@ class SpotlightActivity : ComponentActivity() {
             AminTvTheme {
                 val spotlightViewModel: SpotlightViewModel = viewModel()
                 val favoriteUrls by spotlightViewModel.favoriteUrls.collectAsState()
-                val item = spotlightItem ?: return@AminTvTheme
+                val item = (spotlightItem ?: return@AminTvTheme).withFilmRoozInfo(filmRoozInfo)
                 val isFavorite = ContentMetadataPolicy.canonicalContentUrl(item.contentUrl) in
                     favoriteUrls
 
@@ -89,6 +95,9 @@ class SpotlightActivity : ComponentActivity() {
                     onBack = { finish() },
                     onToggleFavorite = { spotlightViewModel.toggleFavorite(item) },
                     onSourceSelected = ::selectSource,
+                    onOpenPerson = { person, director ->
+                        startActivity(com.amin.tvos.ui.person.PersonActivity.intent(this, person, director))
+                    },
                     onAction = { action ->
                         when (action) {
                             SpotlightAction.WATCH, SpotlightAction.CONTINUE -> {
@@ -174,6 +183,9 @@ class SpotlightActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.servicesRepository.load()
             app.catalogRepository.load()
+            filmRoozInfo = initial.sourceVariants
+                .filter { it.providerId == "filmrooz" && it.item.kind == initial.kind }
+                .firstNotNullOfOrNull { app.catalogRepository.metadataFor(it.item.contentUrl) }
             val cached = app.catalogRepository.metadataFor(initial.contentUrl)
             if (cached != null && isCurrentSource(initial)) {
                 spotlightItem = (spotlightItem ?: initial).withMetadata(cached)

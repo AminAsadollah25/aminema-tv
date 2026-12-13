@@ -91,6 +91,11 @@
             android:exported="false" android:screenOrientation="landscape" />
 
         <activity
+            android:name=".ui.person.PersonActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".ui.home.GenreArchiveActivity"
             android:exported="false"
             android:screenOrientation="landscape" />
