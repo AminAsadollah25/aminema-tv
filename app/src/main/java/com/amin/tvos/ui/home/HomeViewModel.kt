@@ -90,6 +90,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun randomCatalogItem(): CatalogItem? =
         fullCatalogSections.value.ifEmpty { catalogSections.value }.flatMap { it.all }.randomOrNull()
 
+    /** One random film (never a series) for the top bar's "random film" chip. */
+    fun randomMovie(): CatalogItem? =
+        fullCatalogSections.value.ifEmpty { catalogSections.value }.flatMap { it.all }
+            .filter { it.kind == CatalogKind.MOVIE }.randomOrNull()
+
     /**
      * Enrich only the currently visible Hero title. Results are cached in the same title
      * repository used by Spotlight, so carousel motion never starts duplicate requests.

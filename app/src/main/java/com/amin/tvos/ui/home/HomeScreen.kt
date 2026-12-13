@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -687,10 +689,21 @@ internal fun HomeScreen(
             variant = 0,
             hasContinue = continueWatching.isNotEmpty(),
             hasCatalog = catalogSections.any { it.all.isNotEmpty() }
-        )
+        ).let {
+            // The top bar's chip is always the same simple thing: one random film.
+            val hasMovies = catalogSections.any { s -> s.all.any { c -> c.kind == CatalogKind.MOVIE } }
+            it.copy(actionLabel = "یک فیلم تصادفی", action = if (hasMovies) GreetingAction.SURPRISE else GreetingAction.NONE)
+        }
     }
 
     val scrollState = rememberLazyListState()
+    // The slideshow runs (clock, trailer, loaders) only while most of it is on screen.
+    val showcaseVisible by remember {
+        derivedStateOf {
+            scrollState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == SHOWCASE_KEY }
+                ?.let { it.offset > -it.size / 3 } == true
+        }
+    }
     val libraryReturn = rememberReturnFocus()
     val coroutineScope = rememberCoroutineScope()
     // Local, unpublished interaction pilot for the featured and four primary catalog rails.
@@ -719,11 +732,20 @@ internal fun HomeScreen(
             }
         }
     )
-    val featuredRows = remember(iranianSection, internationalSection) {
-        listOf(
-            "برگزیده‌های سینمای ایران" to iranianSection?.featured.orEmpty(),
-            "برگزیده‌های سینمای جهان" to internationalSection?.featured.orEmpty()
-        ).filter { (_, items) -> items.isNotEmpty() }
+    // World and Iranian picks, alternating (world first), for the framed slideshow at the top of Home.
+    val showcaseSlides = remember(iranianSection, internationalSection, services) {
+        val iranian = iranianSection?.featured.orEmpty()
+        val world = internationalSection?.featured.orEmpty()
+        val mixed = buildList {
+            for (i in 0 until maxOf(iranian.size, world.size)) {
+                world.getOrNull(i)?.let { add(it to "برگزیده سینمای جهان") }
+                iranian.getOrNull(i)?.let { add(it to "برگزیده سینمای ایران") }
+            }
+        }
+        mixed.distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.first.contentUrl) }.map { (item, eyebrow) ->
+            ShowcaseSlide(id = item.contentUrl, eyebrow = eyebrow,
+                item = spotlightForCatalog(item).let { it.copy(backdropUrl = it.backdropUrl.ifBlank { item.backdropUrl }) })
+        }
     }
     // FilmRooz's own curated films lead the international films; the full, release-ordered
     // «فیلم خارجی» list follows the Iranian series.
@@ -743,12 +765,13 @@ internal fun HomeScreen(
     }
     val showColdStartDoorways = heroSlides.isEmpty() && homeServices.isNotEmpty()
     // Header and Hero both occupy a keyed slot, even without slides.
-    val continueRowIndex = 2 + featuredRows.size + cinemaRows.size +
+    // brand bar or showcase, self-update, cinema rows, hero
+    val continueRowIndex = 3 + cinemaRows.size +
         if (showColdStartDoorways) 1 else 0
     fun jumpToCinema(kind: CatalogKind) {
         val index = cinemaRows.indexOfFirst { it.third == kind }
         if (index >= 0) coroutineScope.launch {
-            scrollState.animateScrollToItem(1 + featuredRows.size + index)
+            scrollState.animateScrollToItem(2 + index)
         }
     }
     // Saved, so the entrance only plays once: replaying it on return from another page would
@@ -762,17 +785,21 @@ internal fun HomeScreen(
     }
 
     Box(Modifier.fillMaxSize().trackRailPreviewPointer(railPreview)) {
-    CinematicBackground(posterUrl = visibleBackdrop.first, pageUrl = visibleBackdrop.second)
+    // While the slideshow is on screen it is the only picture: a second copy of the same art
+    // as the page backdrop read as two identical images stacked on each other.
+    CinematicBackground(
+        posterUrl = if (showcaseVisible) "" else visibleBackdrop.first,
+        pageUrl = if (showcaseVisible) "" else visibleBackdrop.second
+    )
 
+    val hasShowcase = showcaseSlides.isNotEmpty()
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(vertical = 28.dp),
-        state = scrollState
+        Modifier.fillMaxSize(),
+        state = scrollState,
+        contentPadding = PaddingValues(bottom = 28.dp)
     ) {
-        item(key = "home-header", contentType = "header") {
-        Column {
         // ---------- Compact brand bar ----------
+        val topBar: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = headerEntered,
             enter = fadeIn(tween(420)) +
@@ -792,7 +819,7 @@ internal fun HomeScreen(
                         GreetingAction.PICK_MOVIE -> jumpToCinema(CatalogKind.MOVIE)
                         GreetingAction.PICK_SERIES -> jumpToCinema(CatalogKind.SERIES)
                         GreetingAction.SURPRISE ->
-                            viewModel.randomCatalogItem()?.let {
+                            viewModel.randomMovie()?.let {
                                 openSpotlight(spotlightForCatalog(it))
                             }
                         GreetingAction.NONE -> Unit
@@ -817,9 +844,48 @@ internal fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        }
+        if (!hasShowcase) item(key = "home-header", contentType = "header") {
+            Column(Modifier.padding(top = 28.dp)) { topBar(); Spacer(Modifier.height(18.dp)) }
+        }
+        if (hasShowcase) item(key = SHOWCASE_KEY, contentType = "showcase") {
+            Box {
+            HomeShowcase(
+                slides = showcaseSlides,
+                trailerServiceUrl = filmRoozPromoSource?.url.orEmpty(),
+                active = showcaseVisible && homeLifecycle == Lifecycle.State.RESUMED,
+                onDetails = { railPreview.dismiss(); openSpotlight(it) },
+                onPlayMovie = { previewBinding.onPlay(it) },
+                onPlayEpisode = { item, episode, season, edition ->
+                    context.startActivity(
+                        BrowserActivity.intent(
+                            context = context, serviceId = item.serviceId, url = item.contentUrl,
+                            resumePosition = 0L, contentUrl = item.contentUrl, contentTitle = item.title,
+                            contentPoster = item.posterUrl, contentBackdrop = item.backdropUrl,
+                            autoResume = false, directPlay = true, smSeason = season.id,
+                            smQuality = edition.resolution, smEpisode = episode.actionPayload,
+                            episodeLabel = episode.title
+                        )
+                    )
+                },
+                onOpenEpisodes = { context.startActivity(SpotlightActivity.intent(context, it, startAtEpisodes = true)) },
+                // The slideshow carries its own picture; the page backdrop stays out of it.
+                onSlideChanged = { },
+                // The whole frame stays in view while it has focus.
+                onFocused = {
+                    railPreview.dismiss()
+                    coroutineScope.launch { delay(60); scrollState.animateScrollToItem(0) }
+                }
+            )
+            // The brand bar floats over the picture, as on the big streaming apps.
+            Box(Modifier.padding(top = 28.dp)) { topBar() }
+            }
+        }
 
         // ---------- Self-update ----------
+        item(key = "home-update", contentType = "header") {
+        Column {
+
         val updateState by viewModel.updateState.collectAsStateWithLifecycle()
         UpdateBanner(
             state = updateState,
@@ -833,39 +899,6 @@ internal fun HomeScreen(
             Spacer(Modifier.height(20.dp))
         }
         }
-        }
-
-        // ---------- Each provider's own editorial banner picks ----------
-        featuredRows.forEach { (title, banners) ->
-                item(key = "featured:$title", contentType = "featured-rail") {
-                Column {
-                SectionRow(
-                    title = title,
-                    items = banners,
-                    key = { it.contentUrl }
-                ) { banner ->
-                    QuickPreviewSlot(banner, previewBinding, 344.dp, 216.dp, reserveHeight = true, expandedHeight = 280.dp) { target ->
-                        FeaturedBannerCard(
-                            item = banner,
-                            modifier = target,
-                            onClick = {
-                                railPreview.dismiss()
-                                openSpotlight(spotlightForCatalog(banner))
-                            },
-                            onFocused = { focused ->
-                                if (focused) {
-                                    previewFromRail(
-                                        banner.backdropUrl.ifBlank { banner.posterUrl },
-                                        banner.contentUrl
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                }
-                }
         }
 
         // ---------- Four explicit cinema categories ----------
@@ -1290,3 +1323,4 @@ private fun mergeCatalogVariants(base: CatalogItem, richer: CatalogItem): Catalo
     )
 
 private const val CURATED_MOVIES_TITLE = "فیلم‌های برگزیده"
+private const val SHOWCASE_KEY = "featured-showcase"

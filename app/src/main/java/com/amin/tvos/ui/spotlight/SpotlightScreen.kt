@@ -433,8 +433,10 @@ fun SpotlightScreen(
                     )
             )
 
-            // 3. Right side: Full height portrait poster
-            if (item.posterUrl.isNotBlank() && trailerAlpha < 1f) {
+            // 3. Portrait poster, only when there is no landscape picture. With a real
+            //    backdrop the wide image is the hero on its own; a poster on top of it showed
+            //    the same title twice in two shapes.
+            if (posterOnlyArt && trailerAlpha < 1f) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd) // End in RTL = left, opposite the text block
@@ -773,7 +775,12 @@ private fun HeroCredits(item: SpotlightItem, onOpenPerson: ((PersonRef, Boolean)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (portraits.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
+        if (onOpenPerson != null) {
+            val strip = (directors.take(1).map { it to true } + cast.map { it to false } +
+                item.cast.filter { it.name.isNotBlank() && it.name !in directorNames }.drop(cast.size).map { it to false })
+                .distinctBy { it.first.name }.take(6)
+            CastStrip(strip, item.contentUrl, onOpenPerson)
+        } else if (portraits.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
             portraits.forEachIndexed { index, person ->
                 Box(
                     Modifier
@@ -796,7 +803,8 @@ private fun HeroCredits(item: SpotlightItem, onOpenPerson: ((PersonRef, Boolean)
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (directors.isNotEmpty()) HeroCreditLine("کارگردان", directors, true, onOpenPerson)
-            if (cast.isNotEmpty()) HeroCreditLine("بازیگران", cast, false, onOpenPerson)
+            // The portraits already show everyone; the text line keeps two names so it never overflows.
+            if (cast.isNotEmpty()) HeroCreditLine("بازیگران", if (onOpenPerson != null) cast.take(2) else cast, false, onOpenPerson)
         }
     }
 }

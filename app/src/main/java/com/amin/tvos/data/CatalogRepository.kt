@@ -266,6 +266,7 @@ class CatalogRepository(private val context: Context) {
         // original full cache; source timestamp/length reject stale projections.
         runCatching {
             homeFile.writeTextAtomically(json.encodeToString(HomeCatalogSnapshot(
+                projection = HOME_PROJECTION,
                 sourceLength = file.length(),
                 sourceModified = file.lastModified(),
                 sections = homeProjection

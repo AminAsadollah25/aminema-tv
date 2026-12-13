@@ -1,5 +1,15 @@
 # سند فنی مداوم Aminema
 
+## 0.30.0/code82 — `HomeShowcase`، `CastStrip`
+
+- **`ui/home/HomeShowcase.kt`:** جای دو ردیف `featuredRows`. اولین آیتم `LazyColumn` (کلید `featured-showcase`) و `HomeTopBar` روی آن (`topBar()` در `HomeScreen`). اسلایدها: `featured` خارجی و ایرانی یکی‌درمیان، خارجی اول، `distinctBy(canonicalContentUrl)`، هر کدام `spotlightForCatalog`. ساعت ۹ ثانیه؛ وقتی فوکوس داخل است یا تریلر پخش می‌شود می‌ایستد. فقط وقتی `showcaseVisible` (بیش از دوسوم دیده می‌شود) و Home در RESUMED است فعال است.
+- **ناوبری ریموت (مهم):** `InlineFilmRoozTrailer` یک `AndroidView` است و جست‌وجوی دوبعدی فوکوس Compose آن را هدف حساب می‌کند. برای همین: (۱) لایهٔ تریلر تمام عرض قاب است (مثل `SpotlightScreen`) و با ماسک `DstIn` سمت متن محو می‌شود؛ (۲) چپ/راست در `onPreviewKeyEvent` قاب با ترتیب صریح slotها (`SLOT_FIRST_ARROW` تا `SLOT_LAST_ARROW`) جابه‌جا و همیشه مصرف می‌شود، و بعد از فلش‌ها اسلاید عوض می‌شود؛ (۳) یک هدف نامرئی تمام‌قاب (`canFocus = !focusInside`) ورود از پایین را به `primaryFocus` می‌دهد؛ (۴) ورود واقعی با فاصلهٔ بیش از ۱۲۰ms از آخرین خروج تشخیص داده می‌شود، چون `requestFocus` بین دو دکمه یک لحظه فوکوس قاب را صفر می‌کند؛ (۵) `WholeFrameResponder` هر bringIntoView داخلی را به کل قاب تبدیل می‌کند تا لیست قاب را بالا نبرد. `TrailerWebView.requestFocus` همیشه false است.
+- **`HomeCatalogSnapshot`:** `featured` دیگر به ۶ بریده نمی‌شود (`MAX_HOME_FEATURED = 40`). فیلد تازهٔ `projection` (`HOME_PROJECTION = 2`)؛ فایل‌های قدیمی این فیلد را ندارند و دوباره ساخته می‌شوند (پیش‌فرض‌ها کدگذاری نمی‌شوند، پس بالا بردن پیش‌فرض `schemaVersion` کافی نبود).
+- **پس‌زمینهٔ Home:** وقتی `showcaseVisible` است `CinematicBackground` خالی است تا عکس دوبار دیده نشود. کارت‌های ردیف‌ها مثل قبل پس‌زمینه را عوض می‌کنند.
+- **`ui/spotlight/CastStrip.kt`:** کارگردان اول + بازیگرها (۶ تا) با فاصلهٔ منفی. فوکوس: بالا آمدن و بزرگ شدن، کنار رفتن همسایه‌ها (RTL-aware)، کارت اسم با `Modifier.layout` بیرون از لایهٔ مقیاس‌خورده.
+- **`SpotlightScreen`:** پوستر عمودی فقط وقتی `posterOnlyArt`.
+- **منوی بالا:** برچسب اکشن همیشه «یک فیلم تصادفی»، `HomeViewModel.randomMovie()` فقط `CatalogKind.MOVIE`.
+
 ## 0.29.3/code81 — `FilmRoozPerson`، `PersonActivity`، دو قاعدهٔ منبع
 
 - **قاعدهٔ پخش — `SpotlightItem.preferDubbedSource(playable)`** (`SpotlightModels.kt`): در `SpotlightActivity.onCreate` و `HomeScreen.spotlightForCatalog`. نسخهٔ دوبلهٔ هم‌نوع و قابل پخش: FilmRooz اول، بعد منبع فعلی، بعد هر کدام. با resume/CONTINUE/`episodeAction` یا کمتر از دو variant دست نمی‌زند.

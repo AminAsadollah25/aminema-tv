@@ -26,7 +26,7 @@ class HomeCatalogSnapshotTest {
         assertEquals(24, home.movies.size)
         assertEquals(24, home.series.size)
         assertEquals(12, home.popularSeries.size)
-        assertEquals(6, home.featured.size)
+        assertEquals(40, home.featured.size)
         assertEquals(full.movies.take(24), home.movies)
         assertEquals(full.series.first(), home.series.first())
         assertEquals(200, full.all.size)
@@ -36,17 +36,19 @@ class HomeCatalogSnapshotTest {
     }
 
     @Test fun staleOrUnsupportedSnapshotsAreRejected() {
-        val cache = HomeCatalogSnapshot(sourceLength = 100, sourceModified = 123, sections = emptyList())
+        val cache = HomeCatalogSnapshot(sourceLength = 100, sourceModified = 123, sections = emptyList(), projection = HOME_PROJECTION)
         assertTrue(cache.matchesSource(100, 123))
         assertFalse(cache.matchesSource(101, 123))
         assertFalse(cache.matchesSource(100, 124))
         assertFalse(cache.copy(schemaVersion = 2).matchesSource(100, 123))
+        // A file written before the slideshow (no projection field) is rebuilt.
+        assertFalse(cache.copy(projection = 0).matchesSource(100, 123))
     }
 
     @Test fun serializationPreservesOrdinaryMetadataAndProviderOrder() {
         val sections = listOf(CatalogSection(serviceId = "first", movies = items(CatalogKind.MOVIE, 2)),
             CatalogSection(serviceId = "second", series = items(CatalogKind.SERIES, 2)))
-        val cache = HomeCatalogSnapshot(sourceLength = 300, sourceModified = 456,
+        val cache = HomeCatalogSnapshot(projection = HOME_PROJECTION, sourceLength = 300, sourceModified = 456,
             sections = compactHomeSections(sections))
         assertEquals(cache, Json.decodeFromString<HomeCatalogSnapshot>(Json.encodeToString(cache)))
         assertEquals(listOf("first", "second"), cache.sections.map { it.serviceId })

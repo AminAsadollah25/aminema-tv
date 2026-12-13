@@ -52,6 +52,22 @@ internal fun InlineFilmRoozTrailer(
 }
 
 private class TrailerWebView(context: Context) : WebView(context) {
+    // Chromium turns a WebView focusable again once a page loads. This preview only ever
+    // plays behind the app's own buttons, so it never accepts the remote's focus.
+    override fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = false
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        // Compose treats the AndroidView host as a focus target while it has a focusable
+        // child; blocking at the host keeps D-pad search on the Compose buttons.
+        (parent as? android.view.ViewGroup)?.apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+    }
     private var released = false
     private var muted = true
     private var playerInitialized = false
