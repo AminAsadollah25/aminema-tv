@@ -4,6 +4,9 @@ import android.provider.Settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import com.amin.tvos.ui.components.artworkDrift
+import com.amin.tvos.ui.components.rememberArtworkDrift
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -53,6 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -105,6 +111,7 @@ import com.amin.tvos.data.model.SpotlightItem
 import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.components.rememberArtworkAccent
 import com.amin.tvos.data.FilmRoozTrailerLookup
+import com.amin.tvos.data.FilmRoozPromo
 import kotlinx.coroutines.delay
 import com.amin.tvos.ui.theme.AminShapes
 
@@ -474,17 +481,18 @@ private fun PreviewPanel(
     // With poster-only art the poster sits on the far side: text stays clear of it.
     var portraitArt by remember(item.contentUrl) { mutableStateOf(false) }
     val series = item.kind == CatalogKind.SERIES
-    var fetchedTrailer by remember(item.contentUrl) { mutableStateOf("") }
-    val trailerUrl = item.trailerPageUrl.ifBlank { fetchedTrailer }
+    var fetched by remember(item.contentUrl) { mutableStateOf(FilmRoozPromo()) }
+    val trailerUrl = item.trailerPageUrl.ifBlank { fetched.trailer }
     val hasTrailer = trailerUrl.isNotBlank()
     // Trailers live on FilmRooz even when the title opens on another verified source.
     val trailerSourcePage = if (item.serviceId == "filmrooz") item.contentUrl
         else (item.sourceVariants.firstOrNull { it.providerId == "filmrooz" && it.item.kind == item.kind }
             ?: item.sourceVariants.firstOrNull { it.providerId == "filmrooz" })?.item?.contentUrl.orEmpty()
-    LaunchedEffect(interactive, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
-        if (interactive && trailerSourcePage.isNotBlank() && trailerUrl.isBlank()) {
+    // The same page read also brings the site's landscape still for a poster-only title.
+    LaunchedEffect(interactive, trailerSourcePage, trailerServiceUrl) {
+        if (interactive && trailerSourcePage.isNotBlank()) {
             delay(300)
-            fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
+            fetched = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
         }
     }
     var playTrailer by remember(item.contentUrl) { mutableStateOf(false) }
@@ -497,6 +505,23 @@ private fun PreviewPanel(
         autoTrailer = false
         trailerMuted = true
     }
+    // At its end the trailer fades back into the landscape picture instead of cutting to it.
+    var trailerLeaving by remember(item.contentUrl) { mutableStateOf(false) }
+    val finishTrailer: () -> Unit = {
+        autoTrailer = false
+        trailerReady = false
+        trailerLeaving = true
+    }
+    LaunchedEffect(trailerLeaving) {
+        if (trailerLeaving) {
+            delay(650)
+            showArtwork()
+            trailerLeaving = false
+        }
+    }
+    val trailerAlpha by animateFloatAsState(
+        if (trailerReady) 1f else 0f, animationSpec = tween(600), label = "previewTrailer"
+    )
     val context = LocalContext.current
     val allowsMotion = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
@@ -542,7 +567,11 @@ private fun PreviewPanel(
         shadowElevation = 24.dp
     ) {
         Box(Modifier.fillMaxSize()) {
-            PreviewArtwork(item, anchor.item) { portraitArt = it }
+            PreviewArtwork(
+                item, anchor.item, fetched.backdrop, trailerSourcePage,
+                // The picture drifts while it is the hero; it rests under a fully shown trailer.
+                moving = interactive && allowsMotion && trailerAlpha < 0.99f
+            ) { portraitArt = it }
             if (interactive && hasTrailer && playTrailer) {
                 InlineFilmRoozTrailer(
                     url = trailerUrl,
@@ -550,12 +579,12 @@ private fun PreviewPanel(
                     muted = trailerMuted,
                     onReady = { trailerReady = true },
                     onFailed = showArtwork,
-                    onFinished = showArtwork,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (trailerReady) 1f else 0f }
+                    onFinished = finishTrailer,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha }
                 )
             }
-            if (trailerReady) Box(
-                Modifier.fillMaxSize().background(
+            if (trailerAlpha > 0f) Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha }.background(
                     Brush.verticalGradient(
                         0f to Color.Transparent, 0.39f to Color.Black.copy(alpha = 0.27f),
                         0.65f to Color.Black.copy(alpha = 0.75f), 1f to Color(0xF510121A)
@@ -635,22 +664,38 @@ internal fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
         modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused }
             .clip(shape).background(if (focused) Color.White else Color(0xA62C3040))
     ) {
-        Icon(
-            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-            contentDescription = if (muted) "روشن کردن صدای تریلر" else "قطع صدای تریلر",
-            tint = if (focused) Color(0xFF151824) else Color.White
-        )
+        // The speaker always faces right, into the picture, also on right-to-left screens.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Icon(
+                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = if (muted) "روشن کردن صدای تریلر" else "قطع صدای تریلر",
+                tint = if (focused) Color(0xFF151824) else Color.White
+            )
+        }
     }
 }
 
 @Composable
-private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem, onPortrait: (Boolean) -> Unit = {}) {
+private fun PreviewArtwork(
+    item: SpotlightItem,
+    artworkItem: CatalogItem,
+    siteStill: String = "",
+    siteStillPage: String = "",
+    moving: Boolean = false,
+    onPortrait: (Boolean) -> Unit = {}
+) {
     val poster = artworkItem.posterUrl.ifBlank { item.posterUrl }
     val posterPage = if (artworkItem.posterUrl.isNotBlank()) artworkItem.contentUrl else item.contentUrl
-    val wide = (if (item.backdropPageUrl.isNotBlank()) item.backdropUrl
+    val catalogWide = (if (item.backdropPageUrl.isNotBlank()) item.backdropUrl
         else artworkItem.backdropUrl.ifBlank { item.backdropUrl })
         .takeUnless { it.isBlank() || (it == poster && item.backdropPageUrl.isBlank()) }
-    val widePage = item.backdropPageUrl.ifBlank {
+    // Catalogue landscape art stays (no flash once it is shown). Where there is none, or it turns
+    // out to be portrait, the FilmRooz page's own landscape still replaces the stretched poster.
+    var catalogRejected by remember(catalogWide) { mutableStateOf(false) }
+    val useStill = item.backdropPageUrl.isBlank() && siteStill.isNotBlank() &&
+        (catalogWide == null || catalogRejected)
+    val wide = if (useStill) siteStill else catalogWide
+    val widePage = if (useStill) siteStillPage else item.backdropPageUrl.ifBlank {
         if (artworkItem.backdropUrl == wide) artworkItem.contentUrl else item.contentUrl
     }
     var wideRejected by remember(wide) { mutableStateOf(false) }
@@ -660,6 +705,7 @@ private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem, onPort
     // Keep the entire canvas painted during image loading and trailer transitions.
     // A real wide image always takes precedence over the portrait treatment.
     if (!wideReady) PortraitPreviewArtwork(poster, posterPage)
+    val drift by rememberArtworkDrift(moving && wideReady)
     if (wide != null && !wideRejected) {
         val model = authenticatedPosterModel(wide, widePage, 688, 387)
         if (model != null) AsyncImage(
@@ -672,9 +718,17 @@ private fun PreviewArtwork(item: SpotlightItem, artworkItem: CatalogItem, onPort
                     art.intrinsicWidth.toFloat() / art.intrinsicHeight >= 1.25f
                 wideReady = isLandscape
                 wideRejected = !isLandscape
+                if (!isLandscape && !useStill) catalogRejected = true
             },
-            onError = { wideReady = false; wideRejected = true },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (wideReady) 1f else 0f }
+            onError = {
+                wideReady = false
+                wideRejected = true
+                if (!useStill) catalogRejected = true
+            },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = if (wideReady) 1f else 0f
+                artworkDrift(drift)
+            }
         )
     }
     if (wideReady) {

@@ -17,7 +17,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amin.tvos.data.FilmRoozTrailerLookup
+import com.amin.tvos.data.FilmRoozPromo
 import com.amin.tvos.ui.home.InlineFilmRoozTrailer
+import com.amin.tvos.ui.components.artworkDrift
+import com.amin.tvos.ui.components.rememberArtworkDrift
 import com.amin.tvos.ui.home.TrailerSoundButton
 
 import androidx.compose.animation.AnimatedVisibility
@@ -190,8 +193,8 @@ fun SpotlightScreen(
             ?: item.sourceVariants.firstOrNull { it.providerId == "filmrooz" })?.item?.contentUrl.orEmpty()
     }
     val trailerKey = item.canonicalId.ifBlank { trailerSourcePage.ifBlank { item.contentUrl } }
-    var fetchedTrailer by remember(trailerKey) { mutableStateOf("") }
-    val trailerUrl = item.trailerPageUrl.ifBlank { fetchedTrailer }
+    var fetched by remember(trailerKey) { mutableStateOf(FilmRoozPromo()) }
+    val trailerUrl = item.trailerPageUrl.ifBlank { fetched.trailer }
     var trailerMounted by remember(trailerKey) { mutableStateOf(false) }
     var trailerReady by remember(trailerKey) { mutableStateOf(false) }
     var trailerMuted by remember(trailerKey) { mutableStateOf(true) }
@@ -206,6 +209,15 @@ fun SpotlightScreen(
     val trailerAlpha by animateFloatAsState(
         if (trailerReady) 1f else 0f, animationSpec = tween(700), label = "spotlightTrailer"
     )
+    // At its end the trailer fades back into the landscape picture instead of cutting to it.
+    var trailerLeaving by remember(trailerKey) { mutableStateOf(false) }
+    LaunchedEffect(trailerLeaving) {
+        if (trailerLeaving) {
+            delay(750)
+            stopTrailer()
+            trailerLeaving = false
+        }
+    }
     // While a trailer plays undisturbed, secondary text steps aside so the video reads as the
     // hero; any key press or pointer movement brings it straight back.
     var interactionTick by remember { mutableIntStateOf(0) }
@@ -225,10 +237,12 @@ fun SpotlightScreen(
     val scrimAlpha by animateFloatAsState(
         if (immersive) 0f else 1f, animationSpec = tween(if (immersive) 900 else 250), label = "spotlightScrim"
     )
-    LaunchedEffect(trailerVisible, trailerSourcePage, item.trailerPageUrl, trailerServiceUrl) {
-        if (trailerVisible && trailerSourcePage.isNotBlank() && trailerUrl.isBlank()) {
+    // One read of the FilmRooz page gives the trailer and, for poster-only titles, the site's
+    // own landscape still for the hero.
+    LaunchedEffect(trailerVisible, trailerSourcePage, trailerServiceUrl) {
+        if (trailerVisible && trailerSourcePage.isNotBlank()) {
             delay(300)
-            fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
+            fetched = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
         }
     }
     LaunchedEffect(trailerVisible, trailerUrl, autoTrailer, mayStartTrailer) {
@@ -302,9 +316,10 @@ fun SpotlightScreen(
         ) {
             // Background Layer
             if (heroArtUrl.isNotBlank()) {
-                // Keep the spotlight artwork alive while scrolling, but avoid a per-frame
-                // RenderEffect blur/scale animation on low-power TV boxes. The fixed 1.02x
-                // crop preserves cinematic depth.
+                // No RenderEffect blur on low-power TV boxes. A landscape picture drifts slowly
+                // (a draw-time transform only) while it is the hero, and rests under a fully
+                // shown trailer; the blurred poster stand-in stays still.
+                val drift by rememberArtworkDrift(motionEnabled && trailerAlpha < 0.99f)
                 Box(modifier = Modifier.fillMaxSize()) {
                     AsyncImage(
                         model = backdropModel,
@@ -313,12 +328,36 @@ fun SpotlightScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = 1.02f
-                                scaleY = 1.02f
+                                if (posterOnlyArt) {
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                } else artworkDrift(drift)
                             }
                     )
                     if (posterOnlyArt) {
                         Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.45f)))
+                    }
+                    // The site's landscape still replaces the blurred poster once it has loaded.
+                    val stillModel = if (posterOnlyArt && fetched.backdrop.isNotBlank()) {
+                        authenticatedPosterModel(fetched.backdrop, trailerSourcePage, 960, 540)
+                    } else null
+                    if (stillModel != null) {
+                        var stillShown by remember(stillModel) { mutableStateOf(false) }
+                        val stillAlpha by animateFloatAsState(
+                            if (stillShown) 1f else 0f, animationSpec = tween(500), label = "spotlightStill"
+                        )
+                        AsyncImage(
+                            model = stillModel,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            onSuccess = { stillShown = true },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = stillAlpha
+                                    artworkDrift(drift)
+                                }
+                        )
                     }
                 }
             }
@@ -332,7 +371,7 @@ fun SpotlightScreen(
                     muted = trailerMuted,
                     onReady = { trailerReady = true },
                     onFailed = { autoTrailer = false; stopTrailer() },
-                    onFinished = { autoTrailer = false; stopTrailer() },
+                    onFinished = { autoTrailer = false; trailerReady = false; trailerLeaving = true },
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha }
                 )
             }

@@ -1,5 +1,15 @@
 # سند فنی مداوم Aminema
 
+## 0.29.1/code79 — FilmRooz promo، دوبلهٔ بین‌منبعی، لودینگ و Back
+
+- **`FilmRoozTrailerLookup`/`FilmRoozPromoPolicy`:** یک خواندن صفحهٔ عنوان (تا `primary: renderingMode`، سریال‌ها تا ~۲MB) → `FilmRoozPromo(trailer, backdrop)`. تریلر: لینک `/trailer/play/` یا اگر صفحه `issettrailer` + `jwplayer("ap_box")` دارد، خود صفحهٔ عنوان (`playableTrailerUrl`). عکس افقی: اول پوستر پلیر صفحهٔ پخش `/stream/<sid>/<titleId>/?lang=original&h=480` (فقط HTML، بدون مدیا؛ همان عکس بنرهای برگزیده)، بعد `image:` تریلر (`/img/1180-662/trailer/…`). regex تصویر یک پوشهٔ میانی کوچک را می‌پذیرد. خواندن صفحهٔ پخش در «مشاهدات اخیر» ثبت نمی‌شود (آزموده).
+- **`CrossSourceDubbing`:** در `CatalogLibraryScreen` عنوانی را دوبله می‌کند که در کش FilmRooz یا MyMoviz رکورد دوبله دارد (IMDb یکسان، یا نوع + عنوان نرمال‌شده با اختلاف سال ≤۱). فیلتر حالا تیک `dubbedOnly` است.
+- **`CatalogBackgroundSync` (FILMROOZ_SCRIPT):** صفحه‌ها در پنجره‌های ۴تایی با سقف ۶ درخواست همزمان و timeout ۱۲ ثانیه برای هر صفحه؛ چهار فهرست موازی. دلیل: `TIMEOUT_MS = 35_000` برای ~۲۷ صفحهٔ پشت‌سرهم کافی نبود.
+- **`PlaybackLoadingView`:** با عکس، چیدمان گوشه (پایین راست) و Ken Burns با `ValueAnimator`؛ بی‌عکس، کارت وسط قدیمی. `BrowserActivity.showFilmRoozLandscape()` عکس FilmRooz را از کش lookup می‌گیرد.
+- **Back در پخش:** اگر `directPlay` یا `autoResume` درخواست شده (و زنده نیست)، `leavePlaybackToApp()` اول `__aminReportActivePlayback('checkpoint')` را اجرا و بعد (حداکثر ۷۰۰ms) `finish()` می‌کند.
+- **`ui/components/ArtworkDrift.kt`:** `rememberArtworkDrift(active)` + `GraphicsLayerScope.artworkDrift(phase)`؛ فقط تبدیل هنگام رسم. کارت و Spotlight زیر تریلر کامل آن را متوقف می‌کنند و پایان تریلر را با fade (۶۵۰/۷۵۰ms) به عکس برمی‌گردانند.
+- `InlineFilmRoozTrailer` در بیلد `qa` (BuildConfig.DEBUG) دیباگ WebView را روشن می‌کند؛ برای CDP روی امولاتور.
+
 ## 0.29.0/code78 — GlassBar و حافظهٔ ردیف‌های Home
 
 - **`ui/components/GlassBar.kt`:** `PageHeader`، `GlassBar`، `GlassBarItem`، `GlassBarMenu` (گزینهٔ اول = حالت خنثی). هر صفحهٔ فهرستی تازه باید از همین‌ها استفاده کند، نه ردیف دکمه. منو `Popup` فوکوس‌پذیر است و با بسته شدن فوکوس را به نوار برمی‌گرداند.

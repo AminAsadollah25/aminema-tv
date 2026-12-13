@@ -1013,14 +1013,34 @@ class CatalogBackgroundSync(
                 );
                 return items.slice(0, 24);
               }
+              // At most six list pages travel at once, the same as a browser tab opening them.
+              var freeSlots = 6, waiting = [];
+              function limited(task) {
+                return new Promise(function(resolve) {
+                  function run() {
+                    freeSlots--;
+                    function done(value) {
+                      freeSlots++;
+                      var next = waiting.shift();
+                      if (next) next();
+                      resolve(value);
+                    }
+                    task().then(done, function() { done([]); });
+                  }
+                  if (freeSlots > 0) run(); else waiting.push(run);
+                });
+              }
               async function page(path, kind) {
+                // One slow page must not hold the whole list until the sync deadline.
+                var controller = typeof AbortController === 'function' ? new AbortController() : null;
+                var timer = controller ? setTimeout(function() { controller.abort(); }, 12000) : 0;
                 try {
-                  var response = await fetch(location.origin + path, {
-                    credentials: 'include'
-                  });
+                  var options = {credentials: 'include'};
+                  if (controller) options.signal = controller.signal;
+                  var response = await fetch(location.origin + path, options);
                   if (!response.ok) return [];
                   return parse(await response.text(), kind);
-                } catch (_) { return []; }
+                } catch (_) { return []; } finally { if (timer) clearTimeout(timer); }
               }
               function unique(items) {
                 var seen = {};
@@ -1306,37 +1326,54 @@ class CatalogBackgroundSync(
                 async function pagedArchive(basePath, kind) {
                   var pages = [];
                   var probeHasItems = false;
-                  for (var pageNumber = 1; pageNumber <= __AMIN_PAGE_LIMIT__ + 1; pageNumber++) {
+                  var last = __AMIN_PAGE_LIMIT__ + 1;
+                  function pathFor(pageNumber) {
                     // FilmRooz pages are /archive/<list>/2/ (its own pager links);
                     // /page/2/ answers 404, which had silently capped every list at page one.
-                    var path = pageNumber === 1
+                    return pageNumber === 1
                       ? basePath
                       : basePath.replace(/\/$/, '') + '/' + pageNumber + '/';
-                    var result = await page(path, kind);
-                    if (!result.length) break;
-                    if (pageNumber <= __AMIN_PAGE_LIMIT__) {
-                      pages = pages.concat(result);
-                    } else {
-                      probeHasItems = true;
+                  }
+                  // Pages arrive four at a time instead of one after another: a deeper
+                  // «ادامه فهرست» window used to run into the sync deadline and show nothing.
+                  for (var first = 1; first <= last; first += 4) {
+                    var numbers = [];
+                    for (var n = first; n <= Math.min(last, first + 3); n++) numbers.push(n);
+                    var results = await Promise.all(numbers.map(function(number) {
+                      return limited(function() { return page(pathFor(number), kind); });
+                    }));
+                    var ended = false;
+                    for (var r = 0; r < results.length; r++) {
+                      if (!results[r].length) { ended = true; break; }
+                      if (numbers[r] < last) pages = pages.concat(results[r]);
+                      else probeHasItems = true;
                     }
+                    if (ended) break;
                   }
                   return {
                     items: unique(pages).slice(0, __AMIN_MAX_ITEMS__),
                     hasMore: probeHasItems
                   };
                 }
-                var movieResult = await pagedArchive('/archive/category/new-films/', 'MOVIE');
+                // The four lists are independent; read them side by side.
+                var lists = await Promise.all([
+                  pagedArchive('/archive/category/new-films/', 'MOVIE'),
+                  // Release-ordered: old series return to the top whenever a new episode lands.
+                  pagedArchive('/archive/series/', 'SERIES'),
+                  // Curated/trending, intentionally separate from new episode releases.
+                  limited(function() {
+                    return page('/archive/playlist/show/most-popular-tv-shows/', 'SERIES');
+                  }),
+                  // The site's own «فیلم‌های برگزیده» list (menu link). Paged like new films, so
+                  // «نمایش بیشتر» continues this same list rather than the full catalogue.
+                  pagedArchive('/archive/category/featured-films/', 'MOVIE')
+                ]);
+                var movieResult = lists[0];
                 var movies = movieResult.items;
-                // Release-ordered: old series return to the top whenever a new episode lands.
-                var seriesResult = await pagedArchive('/archive/series/', 'SERIES');
+                var seriesResult = lists[1];
                 var series = seriesResult.items;
-                // Curated/trending, intentionally separate from new episode releases.
-                var popularSeries = await page(
-                  '/archive/playlist/show/most-popular-tv-shows/', 'SERIES'
-                );
-                // The site's own «فیلم‌های برگزیده» list (menu link). Paged like new films, so
-                // «نمایش بیشتر» continues this same list rather than the full catalogue.
-                var curatedResult = await pagedArchive('/archive/category/featured-films/', 'MOVIE');
+                var popularSeries = lists[2];
+                var curatedResult = lists[3];
                 var curatedMovies = curatedResult.items;
                 if (!movies.length && !series.length && !popularSeries.length) {
                   AminCatalog.failed('filmrooz', 'Empty catalog');

@@ -364,7 +364,8 @@ open class BrowserActivity : ComponentActivity() {
                 episodeLabel = requestedEpisodeLabel(),
                 titleText = lastContentTitle,
                 backdropUrl = lastContentBackdrop,
-                posterUrl = lastContentPoster
+                posterUrl = lastContentPoster,
+                pageUrl = lastContentUrl
             )
             playbackAutomationHandler.postDelayed(
                 playbackAutomationTimeout,
@@ -390,6 +391,7 @@ open class BrowserActivity : ComponentActivity() {
             }
             serviceName = serviceProfile?.name ?: serviceId
             serviceAdapter = serviceProfile?.let(::ServiceAdapter)
+            showFilmRoozLandscape()
             if (liveTheaterModeRequested) {
                 // The provider's JW/HLS/HTML5 list describes player engines for a custom
                 // URL form, not real mirrors for every channel. Start with the provider's
@@ -2934,6 +2936,23 @@ open class BrowserActivity : ComponentActivity() {
             RegexOption.IGNORE_CASE
         ).containsMatchIn(url)
 
+    /**
+     * FilmRooz cards carry only a portrait poster. The title page lookup the preview and the
+     * title screen already made (normally a cache hit) gives the site's own landscape picture.
+     */
+    private fun showFilmRoozLandscape() {
+        val service = serviceProfile ?: return
+        if (service.id != "filmrooz" || lastContentBackdrop.isNotBlank() || lastContentUrl.isBlank()) return
+        if (!playbackLoadingView.isShowing) return
+        val page = lastContentUrl
+        lifecycleScope.launch {
+            val still = com.amin.tvos.data.FilmRoozTrailerLookup.find(page, service.url).backdrop
+            if (still.isNotBlank() && page == lastContentUrl) {
+                playbackLoadingView.showLandscape(still, page)
+            }
+        }
+    }
+
     private fun requestedEpisodeLabel(): String? {
         intent.getStringExtra(EXTRA_EPISODE_LABEL)?.takeIf { it.isNotBlank() }?.let { return it }
         val season = smSeason?.takeIf { it.isNotBlank() } ?: return null
@@ -3464,6 +3483,26 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
+    private var leavingPlayback = false
+
+    /** Saves the resume point the same way pausing the app does, then closes the player. */
+    private fun leavePlaybackToApp() {
+        if (leavingPlayback) return
+        leavingPlayback = true
+        playbackAutomationHandler.removeCallbacks(playbackAutomationTimeout)
+        if (customView != null) webView.webChromeClient?.onHideCustomView()
+        val close = Runnable { if (!isFinishing) finish() }
+        // Finish once the checkpoint has run, or shortly after if the page cannot answer.
+        webView.postDelayed(close, 700L)
+        webView.evaluateJavascript(
+            "try{if(window.__aminReportActivePlayback)" +
+                "window.__aminReportActivePlayback('checkpoint');}catch(e){}"
+        ) {
+            webView.removeCallbacks(close)
+            close.run()
+        }
+    }
+
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -3478,6 +3517,11 @@ open class BrowserActivity : ComponentActivity() {
                     playbackSessionController.handleBackPress(isFullscreen = customView != null) -> {
                         // Handled by controller, activity is finishing.
                     }
+                    // Playback the app started (Play, Continue) is a one-level destination:
+                    // Back, paused or not, returns to the app instead of walking back
+                    // through the provider's own title page.
+                    (directPlayRequested || autoResumeRequested) && !liveTheaterModeRequested ->
+                        leavePlaybackToApp()
                     customView != null -> webView.webChromeClient?.onHideCustomView()
                     playbackLoadingView.isShowing -> {
                         playbackAutomationHandler.removeCallbacks(playbackAutomationTimeout)

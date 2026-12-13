@@ -22,7 +22,7 @@ import com.amin.tvos.data.model.UserAgentMode
 
 /**
  * One non-interactive video surface behind Home's native controls. Loads only the
- * provider's verified trailer page; no exported bridge, media URL, cookie copying,
+ * provider's verified trailer page, or a title page that carries the same trailer player; no exported bridge, media URL, cookie copying,
  * feature-film history, or persistent player cache belongs to this component.
  */
 @Composable
@@ -35,7 +35,7 @@ internal fun InlineFilmRoozTrailer(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val safeUrl = FilmRoozPromoPolicy.trailerUrl(url, serviceUrl) ?: return
+    val safeUrl = FilmRoozPromoPolicy.playableTrailerUrl(url, serviceUrl) ?: return
     val ready = rememberUpdatedState(onReady)
     val failed = rememberUpdatedState(onFailed)
     val finished = rememberUpdatedState(onFinished)
@@ -60,6 +60,8 @@ private class TrailerWebView(context: Context) : WebView(context) {
 
     @SuppressLint("SetJavaScriptEnabled")
     fun configure(url: String, onReady: () -> Unit, onFailed: () -> Unit, onFinished: () -> Unit) {
+        // QA builds only (BuildConfig.DEBUG is false in the published APK).
+        if (com.amin.tvos.BuildConfig.DEBUG) setWebContentsDebuggingEnabled(true)
         setBackgroundColor(Color.BLACK)
         isFocusable = false
         isFocusableInTouchMode = false

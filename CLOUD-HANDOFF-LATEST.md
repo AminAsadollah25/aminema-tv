@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.29.1/code79 — عکس افقی FilmRooz، تریلر داخل صفحه، تیک دوبله، Back در پخش
+
+دامنه: `RELEASE_NOTES_0.29.1.md` و `TEST_REPORT_0.29.1.md`. انتشار: [v0.29.1](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.29.1). مرحلهٔ بعد: تأیید روی باکس واقعی (حرکت عکس، صفحهٔ لودینگ، ذخیرهٔ جای تماشا بعد از Back)؛ پیشنهاد باز: بنر بالای Home با بنرهای افقی برگزیدهٔ فیلم روز.
+
 ## 0.29.0/code78 — سربرگ مشترک فهرست‌ها، برگشت Home به همان‌جا
 
 دامنه: `RELEASE_NOTES_0.29.0.md` و `TEST_REPORT_0.29.0.md`. انتشار: [v0.29.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.29.0). مرحلهٔ بعد: تأیید روی باکس واقعی (FarsiLand و ParsiFlix با ۱۰۸۰).

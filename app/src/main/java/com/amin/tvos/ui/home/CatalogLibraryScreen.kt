@@ -19,6 +19,9 @@ import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import com.amin.tvos.data.CrossSourceDubbing
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material3.MaterialTheme
@@ -76,12 +79,6 @@ private enum class LibraryTypeFilter(val label: String) {
     SERIES("سریال")
 }
 
-private enum class LibraryLanguageFilter(val label: String) {
-    ALL("همهٔ نسخه‌ها"),
-    DUBBED("دوبله فارسی"),
-    SUBTITLED("زیرنویس فارسی")
-}
-
 private enum class LibrarySort(val label: String) {
     ORIGINAL("جدیدترین"),
     TITLE("عنوان"),
@@ -132,13 +129,15 @@ internal fun CatalogLibraryScreen(
             return@produceState
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            itemsProvider()
+            // The list may come from one site while the dub of a title is on the other.
+            CrossSourceDubbing.mark(itemsProvider(), catalogRevision)
         }
     }
     val items = resolvedItems.orEmpty()
     val allowRemoteLoading = providerIds.isNotEmpty()
     var typeFilter by remember { mutableStateOf(LibraryTypeFilter.ALL) }
-    var languageFilter by remember { mutableStateOf(LibraryLanguageFilter.ALL) }
+    // Nearly every title has Persian subtitles, so the one useful choice is "dubbed only".
+    var dubbedOnly by remember { mutableStateOf(false) }
     var genreFilter by remember { mutableStateOf(ALL_GENRES) }
     var sort by remember { mutableStateOf(LibrarySort.ORIGINAL) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.GRID) }
@@ -192,11 +191,11 @@ internal fun CatalogLibraryScreen(
     val hasBothKinds = remember(items) {
         items.any { it.kind == CatalogKind.MOVIE } && items.any { it.kind == CatalogKind.SERIES }
     }
-    val hasLanguageInfo = remember(items) { items.any { it.hasPersianDub || it.hasPersianSubtitle } }
+    val hasDubbed = remember(items) { items.any { it.hasPersianDub } }
     LaunchedEffect(genres, genreFilter) {
         if (genreFilter !in genres) genreFilter = ALL_GENRES
     }
-    val visibleItems = remember(items, typeFilter, languageFilter, genreFilter, sort) {
+    val visibleItems = remember(items, typeFilter, dubbedOnly, genreFilter, sort) {
         items
             .asSequence()
             .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
@@ -205,11 +204,7 @@ internal fun CatalogLibraryScreen(
                     (typeFilter == LibraryTypeFilter.MOVIES && item.kind == CatalogKind.MOVIE) ||
                     (typeFilter == LibraryTypeFilter.SERIES && item.kind == CatalogKind.SERIES)
             }
-            .filter { item ->
-                languageFilter == LibraryLanguageFilter.ALL ||
-                    (languageFilter == LibraryLanguageFilter.DUBBED && item.hasPersianDub) ||
-                    (languageFilter == LibraryLanguageFilter.SUBTITLED && item.hasPersianSubtitle)
-            }
+            .filter { item -> !dubbedOnly || item.hasPersianDub }
             .filter { item -> genreFilter == ALL_GENRES || genreFilter in genresByUrl[item.contentUrl].orEmpty() }
             .let { sequence ->
                 when (sort) {
@@ -225,7 +220,7 @@ internal fun CatalogLibraryScreen(
     }
     val gridState = rememberLazyListState()
     val listState = rememberLazyListState()
-    val filterKey = listOf(typeFilter, languageFilter, genreFilter, sort, viewMode)
+    val filterKey = listOf(typeFilter, dubbedOnly, genreFilter, sort, viewMode)
     LaunchedEffect(filterKey) {
         visibleCount = PAGE_SIZE
     }
@@ -323,10 +318,13 @@ internal fun CatalogLibraryScreen(
             if (genres.size > 2) GlassBarMenu(
                 "ژانر", genres, genreFilter, { genreFilter = it }, columns = 4
             )
-            if (hasLanguageInfo) GlassBarMenu(
-                "دوبله و زیرنویس", LibraryLanguageFilter.entries.map { it.label }, languageFilter.label,
-                { label -> languageFilter = LibraryLanguageFilter.entries.first { it.label == label } }
-            )
+            if (hasDubbed || dubbedOnly) GlassBarItem(
+                if (dubbedOnly) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                if (dubbedOnly) "نمایش همهٔ نسخه‌ها" else "فقط دوبله فارسی",
+                text = "دوبله فارسی",
+                iconTint = if (dubbedOnly) CinemaRed else null,
+                textColor = if (dubbedOnly) CinemaRed else null
+            ) { dubbedOnly = !dubbedOnly }
             GlassBarMenu(
                 LibrarySort.ORIGINAL.label, LibrarySort.entries.map { it.label }, sort.label,
                 { label -> sort = LibrarySort.entries.first { it.label == label } }

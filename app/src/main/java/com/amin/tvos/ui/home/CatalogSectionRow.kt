@@ -16,7 +16,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,24 +108,10 @@ internal fun CatalogSectionRow(
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            // A healthy row needs no refresh button of its own: the top bar syncs every archive
-            // and «نمایش بیشتر» syncs this one. It returns only when there is something to repair.
-            if (isRefreshing) {
-                CircularProgressIndicator(color = CinemaRed, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(12.dp))
-            } else if (items.isEmpty() || section?.error?.isNotBlank() == true) {
-                FocusableCard(shape = AminShapes.Control, onClick = onRefresh) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("بروزرسانی", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-            }
+            // One quiet icon beside the arrows, same size and glass as they are. While the row
+            // syncs the same icon turns in red, so nothing jumps or appears beside it.
+            RowRefreshButton(isRefreshing, onRefresh)
+            Spacer(Modifier.width(8.dp))
             RailNavigationControls(listState, items.size)
         }
 
@@ -172,6 +165,35 @@ internal fun CatalogSectionRow(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RowRefreshButton(refreshing: Boolean, onRefresh: () -> Unit) {
+    val turn = rememberInfiniteTransition(label = "row-refresh")
+    val angle = turn.animateFloat(
+        initialValue = 0f,
+        targetValue = if (refreshing) 360f else 0f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "row-refresh-angle"
+    )
+    FocusableCard(
+        modifier = Modifier.size(width = 48.dp, height = 42.dp),
+        shape = AminShapes.Control,
+        onClick = { if (!refreshing) onRefresh() }
+    ) { focused ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = if (refreshing) "در حال بروزرسانی این ردیف" else "بروزرسانی این ردیف",
+                tint = when {
+                    refreshing -> CinemaRed
+                    focused -> LocalContentColor.current
+                    else -> TextSecondary
+                },
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle.value }
+            )
         }
     }
 }
