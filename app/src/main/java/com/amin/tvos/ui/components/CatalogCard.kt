@@ -189,6 +189,8 @@ fun CatalogCard(
     footerLabel: String? = null,
     /** Compact archive grid; existing Home rails retain their original 270dp artwork. */
     posterHeight: Dp = 270.dp,
+    /** Off where every card is the same kind: the page or row title already says it. */
+    showKind: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl,360,540)
@@ -226,7 +228,7 @@ fun CatalogCard(
                         )
                     }
                 }
-                Row(
+                if (showKind) Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .align(Alignment.TopStart)

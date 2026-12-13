@@ -51,6 +51,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     val services: StateFlow<List<StreamingService>> = servicesRepo.services
 
+    /** Rows Home already computed; survives opening another page. Main thread only. */
+    val homeValues = HomeValueCache()
+
     // ---- "Latest" rows ----
 
     val catalogSections: StateFlow<List<CatalogSection>> = catalogRepo.homeSections

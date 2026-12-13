@@ -15,8 +15,8 @@ android {
         applicationId = "com.amin.tvos"
         minSdk = 28          // Android 9+
         targetSdk = 35
-        versionCode = 77
-        versionName = "0.28.0"
+        versionCode = 78
+        versionName = "0.29.0"
     }
 
     androidResources {

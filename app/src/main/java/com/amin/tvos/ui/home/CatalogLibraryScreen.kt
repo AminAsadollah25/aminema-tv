@@ -14,18 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,13 +31,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -57,14 +50,17 @@ import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.CatalogSection
 import com.amin.tvos.ui.components.CatalogCard
 import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBarDivider
+import com.amin.tvos.ui.components.GlassBarItem
+import com.amin.tvos.ui.components.GlassBarMenu
 import com.amin.tvos.ui.components.LanguageBadge
+import com.amin.tvos.ui.components.PageHeader
 import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.Ink
 import com.amin.tvos.ui.theme.SurfaceElevated
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
-import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collectLatest
@@ -72,6 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amin.tvos.ui.theme.AminShapes
+import com.amin.tvos.ui.metadata.toGenreNames
 
 private enum class LibraryTypeFilter(val label: String) {
     ALL("همه"),
@@ -80,7 +77,7 @@ private enum class LibraryTypeFilter(val label: String) {
 }
 
 private enum class LibraryLanguageFilter(val label: String) {
-    ALL("همه زبان‌ها"),
+    ALL("همهٔ نسخه‌ها"),
     DUBBED("دوبله فارسی"),
     SUBTITLED("زیرنویس فارسی")
 }
@@ -145,10 +142,6 @@ internal fun CatalogLibraryScreen(
     var genreFilter by remember { mutableStateOf(ALL_GENRES) }
     var sort by remember { mutableStateOf(LibrarySort.ORIGINAL) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.GRID) }
-    // At 1080p the filter rows leave less room than one full grid row (poster + title).
-    // They fold away once the remote enters the grid and return only when focus reaches the
-    // header again. A mouse/touch click that merely clears focus must not move the layout.
-    var gridFocused by remember { mutableStateOf(false) }
     var visibleCount by remember { mutableStateOf(PAGE_SIZE) }
     val loadedPageLimit = catalogRevision
         .filter { it.serviceId in providerIds }
@@ -179,14 +172,27 @@ internal fun CatalogLibraryScreen(
                 section.hasMoreCuratedMovies
             )
     }
-    val genres = remember(items) {
-        listOf(ALL_GENRES) + items.flatMap { it.genres }
-            .map(String::trim)
-            .filter(String::isNotBlank)
-            .distinct()
-            .sorted()
-            .take(MAX_GENRE_FILTERS)
+    val genresByUrl = remember(items) {
+        items.associate { it.contentUrl to it.genres.flatMap(String::toGenreNames).distinct() }
     }
+    // Most common first, so the useful ones are next to each other on a remote.
+    val genres = remember(genresByUrl) {
+        listOf(ALL_GENRES) + genresByUrl.values.flatten()
+            // A stray untranslated label is one title's tag, not a genre anybody browses by.
+            .filter { name -> name.any { it in '\u0600'..'\u06FF' } }
+            .groupingBy { it }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(MAX_GENRE_FILTERS).map { it.key }
+    }
+    val syncLabel = remember(catalogRevision, providerIds) {
+        catalogRevision.filter { it.serviceId in providerIds }.maxOfOrNull(CatalogSection::syncedAt)
+            ?.takeIf { it > 0L }?.let(::lastSyncLabel)
+    }
+    // Only offer a choice that can change something in this list.
+    val hasBothKinds = remember(items) {
+        items.any { it.kind == CatalogKind.MOVIE } && items.any { it.kind == CatalogKind.SERIES }
+    }
+    val hasLanguageInfo = remember(items) { items.any { it.hasPersianDub || it.hasPersianSubtitle } }
     LaunchedEffect(genres, genreFilter) {
         if (genreFilter !in genres) genreFilter = ALL_GENRES
     }
@@ -204,7 +210,7 @@ internal fun CatalogLibraryScreen(
                     (languageFilter == LibraryLanguageFilter.DUBBED && item.hasPersianDub) ||
                     (languageFilter == LibraryLanguageFilter.SUBTITLED && item.hasPersianSubtitle)
             }
-            .filter { item -> genreFilter == ALL_GENRES || genreFilter in item.genres }
+            .filter { item -> genreFilter == ALL_GENRES || genreFilter in genresByUrl[item.contentUrl].orEmpty() }
             .let { sequence ->
                 when (sort) {
                     LibrarySort.ORIGINAL -> sequence
@@ -299,131 +305,42 @@ internal fun CatalogLibraryScreen(
             .background(Ink)
             .trackRailPreviewPointer(previewState)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (it.hasFocus) gridFocused = false }
-                .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 16.dp)
+        PageHeader(
+            title = title,
+            subtitle = when {
+                isRefreshing -> "در حال بروزرسانی…"
+                resolvedItems == null -> "در حال آماده‌سازی…"
+                allowRemoteLoading -> listOfNotNull("${visibleItems.size} عنوان", syncLabel).joinToString(" · ")
+                else -> "${visibleItems.size} عنوان از آرشیو ذخیره‌شده"
+            },
+            onBack = onBack,
+            modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 14.dp)
         ) {
-            FocusableCard(
-                modifier = Modifier.size(48.dp),
-                shape = AminShapes.Control,
-                onClick = onBack
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "بازگشت",
-                        tint = TextPrimary
-                    )
-                }
-            }
-            Spacer(Modifier.width(18.dp))
-            if (allowRemoteLoading) FocusableCard(
-                shape = AminShapes.Control,
-                enabled = !isRefreshing,
-                onClick = {
-                    onRefresh()
-                }
-            ) {
-                Text(
-                    if (isRefreshing) "در حال بروزرسانی" else "بروزرسانی",
-                    color = TextSecondary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-            Spacer(Modifier.width(14.dp))
-            Text(
-                "${visibleItems.size} عنوان",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
+            if (hasBothKinds) GlassBarMenu(
+                "نوع", LibraryTypeFilter.entries.map { it.label }, typeFilter.label,
+                { label -> typeFilter = LibraryTypeFilter.entries.first { it.label == label } }
             )
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Filled.FilterList, contentDescription = null, tint = TextSecondary)
-            Spacer(Modifier.width(8.dp))
-            Text("فیلتر و مرتب‌سازی", color = TextSecondary)
-            Spacer(Modifier.width(18.dp))
-            FocusableCard(
-                shape = AminShapes.Control,
-                onClick = { viewMode = LibraryViewMode.GRID }
-            ) {
-                Icon(
-                    Icons.Filled.GridView,
-                    contentDescription = "نمای کاشی",
-                    tint = if (viewMode == LibraryViewMode.GRID) CinemaRed else TextSecondary,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-            FocusableCard(
-                shape = AminShapes.Control,
-                onClick = { viewMode = LibraryViewMode.LIST }
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ViewList,
-                    contentDescription = "نمای فهرست",
-                    tint = if (viewMode == LibraryViewMode.LIST) CinemaRed else TextSecondary,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = !(gridFocused && viewMode == LibraryViewMode.GRID)) {
-        Column(Modifier.onFocusChanged { if (it.hasFocus) gridFocused = false }) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 4.dp)
-        ) {
-            FilterGroup(
-                values = LibraryTypeFilter.entries,
-                selected = typeFilter,
-                onSelected = { typeFilter = it },
-                modifier = Modifier.weight(1f)
+            if (genres.size > 2) GlassBarMenu(
+                "ژانر", genres, genreFilter, { genreFilter = it }, columns = 4
             )
-            Spacer(Modifier.width(10.dp))
-            FilterGroup(
-                values = LibraryLanguageFilter.entries,
-                selected = languageFilter,
-                onSelected = { languageFilter = it },
-                modifier = Modifier.weight(1.35f)
+            if (hasLanguageInfo) GlassBarMenu(
+                "دوبله و زیرنویس", LibraryLanguageFilter.entries.map { it.label }, languageFilter.label,
+                { label -> languageFilter = LibraryLanguageFilter.entries.first { it.label == label } }
             )
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 4.dp)
-        ) {
-            Text("ژانر", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
-            FilterGroup(
-                values = genres,
-                selected = genreFilter,
-                onSelected = { genreFilter = it },
-                modifier = Modifier.weight(1f)
+            GlassBarMenu(
+                LibrarySort.ORIGINAL.label, LibrarySort.entries.map { it.label }, sort.label,
+                { label -> sort = LibrarySort.entries.first { it.label == label } }
             )
-            Spacer(Modifier.width(10.dp))
-            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = TextSecondary)
-            FilterGroup(
-                values = LibrarySort.entries,
-                selected = sort,
-                onSelected = { sort = it },
-                modifier = Modifier.weight(1.35f)
+            GlassBarDivider()
+            val grid = viewMode == LibraryViewMode.GRID
+            GlassBarItem(
+                if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                if (grid) "نمای فهرست" else "نمای کاشی"
+            ) { viewMode = if (grid) LibraryViewMode.LIST else LibraryViewMode.GRID }
+            if (allowRemoteLoading) GlassBarItem(
+                Icons.Filled.Sync, "بروزرسانی", enabled = !isRefreshing,
+                iconTint = if (isRefreshing) CinemaRed else null, onClick = onRefresh
             )
-        }
-        }
-        }
-
-        if (!allowRemoteLoading) {
-            Text("انتخاب از آرشیو ذخیره‌شده · بدون دریافت خودکار صفحات سایت",
-                color = TextSecondary, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp))
         }
 
         if (visibleItems.isEmpty()) {
@@ -445,7 +362,7 @@ internal fun CatalogLibraryScreen(
                     state = gridState,
                     contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) gridFocused = true }
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     columnItems(items = gridRows, key = { ContentMetadataPolicy.canonicalContentUrl(it.first().contentUrl) }) { row ->
                         LazyRow(
@@ -458,7 +375,7 @@ internal fun CatalogLibraryScreen(
                                 // (poster + title), so the row keeps one clean bottom edge.
                                 QuickPreviewSlot(item, preview, 180.dp, 280.dp, reserveHeight = false,
                                     revealWhole = true) { target ->
-                                    CatalogCard(item = item, modifier = target, onClick = {
+                                    CatalogCard(item = item, modifier = target, showKind = hasBothKinds, onClick = {
                                         previewState.dismiss()
                                         onOpen(item)
                                     })
@@ -653,68 +570,8 @@ private fun sourceLabel(serviceId: String): String = when (serviceId) {
     else -> serviceId
 }
 
-@Composable
-private fun <T> FilterGroup(
-    values: List<T>,
-    selected: T,
-    onSelected: (T) -> Unit,
-    modifier: Modifier = Modifier
-) where T : Enum<T> {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.horizontalScroll(rememberScrollState())
-    ) {
-        values.forEach { value ->
-            val label = when (value) {
-                is LibraryTypeFilter -> value.label
-                is LibraryLanguageFilter -> value.label
-                is LibrarySort -> value.label
-                else -> value.name
-            }
-            FocusableCard(
-                shape = AminShapes.Control,
-                onClick = { onSelected(value) }
-            ) {
-                Text(
-                    label,
-                    color = if (value == selected) CinemaRed else TextSecondary,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterGroup(
-    values: List<String>,
-    selected: String,
-    onSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.horizontalScroll(rememberScrollState())
-    ) {
-        values.forEach { value ->
-            FocusableCard(
-                shape = AminShapes.Control,
-                onClick = { onSelected(value) }
-            ) {
-                Text(
-                    value.toPersianMetadataLabel(),
-                    color = if (value == selected) CinemaRed else TextSecondary,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
-            }
-        }
-    }
-}
-
 private const val ALL_GENRES = "همه ژانرها"
-private const val MAX_GENRE_FILTERS = 12
+private const val MAX_GENRE_FILTERS = 23
 private const val PAGE_SIZE = 24
 private const val LOAD_AHEAD = 5
 private const val DEFAULT_PAGE_LIMIT = 4

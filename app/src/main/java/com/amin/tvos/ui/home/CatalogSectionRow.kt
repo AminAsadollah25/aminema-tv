@@ -20,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -35,7 +36,7 @@ import java.util.concurrent.TimeUnit
 import com.amin.tvos.ui.theme.AminShapes
 
 /**
- * One "latest" row: title, `همه | فیلم | سریال` selector, refresh, and a TV-friendly
+ * One "latest" row: title, `همه | فیلم | سریال` selector, and a TV-friendly
  * empty/error state. The row never shows the provider's brand name — only «ایرانی» or
  * «خارجی», as configured on Home.
  */
@@ -48,6 +49,7 @@ internal fun CatalogSectionRow(
     onRefresh: () -> Unit,
     onOpen: (CatalogItem) -> Unit,
     onOpenAll: (() -> Unit)? = null,
+    openAllModifier: Modifier = Modifier,
     onPreview: (CatalogItem) -> Unit = {},
     itemsOverride: List<CatalogItem>? = null,
     showFilters: Boolean = true,
@@ -55,6 +57,7 @@ internal fun CatalogSectionRow(
     quickPreview: HomePreviewBinding? = null
 ) {
     val items = itemsOverride ?: section?.items(filter).orEmpty()
+    val showKind = remember(items) { items.distinctBy { it.kind }.size > 1 }
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -85,6 +88,7 @@ internal fun CatalogSectionRow(
             Spacer(Modifier.weight(1f))
             if (onOpenAll != null) {
                 FocusableCard(
+                    modifier = openAllModifier,
                     shape = AminShapes.Control,
                     onClick = onOpenAll
                 ) {
@@ -97,44 +101,24 @@ internal fun CatalogSectionRow(
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            section?.syncedAt?.takeIf { it > 0L }?.let { syncedAt ->
-                Text(
-                    lastSyncLabel(syncedAt),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
+            // A healthy row needs no refresh button of its own: the top bar syncs every archive
+            // and «نمایش بیشتر» syncs this one. It returns only when there is something to repair.
+            if (isRefreshing) {
+                CircularProgressIndicator(color = CinemaRed, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+            } else if (items.isEmpty() || section?.error?.isNotBlank() == true) {
+                FocusableCard(shape = AminShapes.Control, onClick = onRefresh) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("بروزرسانی", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
             }
-            FocusableCard(
-                shape = AminShapes.Control,
-                enabled = !isRefreshing,
-                onClick = onRefresh
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(
-                            color = CinemaRed,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (isRefreshing) "در حال بروزرسانی" else "بروزرسانی",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
             RailNavigationControls(listState, items.size)
         }
 
@@ -176,6 +160,7 @@ internal fun CatalogSectionRow(
                         CatalogCard(
                             item = item,
                             modifier = target,
+                            showKind = showKind,
                             onClick = {
                                 quickPreview?.state?.dismiss()
                                 onOpen(item)
@@ -191,14 +176,14 @@ internal fun CatalogSectionRow(
     }
 }
 
-private fun lastSyncLabel(syncedAt: Long): String {
+internal fun lastSyncLabel(syncedAt: Long): String {
     val minutes = TimeUnit.MILLISECONDS.toMinutes(
         (System.currentTimeMillis() - syncedAt).coerceAtLeast(0L)
     )
     return when {
-        minutes < 1 -> "بروزرسانی: هم‌اکنون"
-        minutes < 60 -> "بروزرسانی: $minutes دقیقه پیش"
-        minutes < 24 * 60 -> "بروزرسانی: ${minutes / 60} ساعت پیش"
-        else -> "بروزرسانی: ${minutes / (24 * 60)} روز پیش"
+        minutes < 1 -> "بروزرسانی هم‌اکنون"
+        minutes < 60 -> "بروزرسانی $minutes دقیقه پیش"
+        minutes < 24 * 60 -> "بروزرسانی ${minutes / 60} ساعت پیش"
+        else -> "بروزرسانی ${minutes / (24 * 60)} روز پیش"
     }
 }

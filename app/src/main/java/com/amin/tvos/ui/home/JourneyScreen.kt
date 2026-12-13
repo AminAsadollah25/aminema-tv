@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,6 +29,10 @@ import com.amin.tvos.R
 import com.amin.tvos.data.*
 import com.amin.tvos.data.model.*
 import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBarDivider
+import com.amin.tvos.ui.components.GlassBarItem
+import com.amin.tvos.ui.components.GlassBarMenu
+import com.amin.tvos.ui.components.PageHeader
 import com.amin.tvos.ui.components.SectionRow
 import com.amin.tvos.ui.theme.*
 import kotlinx.coroutines.launch
@@ -143,25 +149,29 @@ fun JourneyScreen(
         contentPadding = PaddingValues(horizontal = 48.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item(key = "back") {
-            FocusableCard(Modifier.focusRequester(initialFocus), onClick = returnToCollections) {
-                Text(if (marvel) "بازگشت به خانه" else "بازگشت به ماراتون‌ها", Modifier.padding(horizontal = 24.dp, vertical = 14.dp), color = TextPrimary)
+            val all = "همهٔ قالب‌ها"
+            PageHeader(
+                title = if (marvel) "سفر در دنیای مارول" else collections.first { it.id == selected }.title,
+                subtitle = if (result == null || !catalogReady) "در حال تطبیق با آرشیو…" else
+                    "${matches.size} عنوان به ترتیب انتشار · ${matches.count { it.media != null }} آمادهٔ تماشا",
+                onBack = returnToCollections,
+                backModifier = Modifier.focusRequester(initialFocus)
+            ) {
+                if (marvel || selected in setOf("wick", "starwars")) GlassBarMenu(
+                    "قالب", listOf(all) + JourneyFormat.entries.map { it.label }, format?.label ?: all,
+                    { label -> formatName = JourneyFormat.entries.firstOrNull { it.label == label }?.name.orEmpty() }
+                )
+                GlassBarMenu(
+                    "همهٔ عنوان‌ها", listOf("همهٔ عنوان‌ها", "فقط آمادهٔ تماشا"),
+                    if (matchedOnly) "فقط آمادهٔ تماشا" else "همهٔ عنوان‌ها",
+                    { label -> matchedOnly = label == "فقط آمادهٔ تماشا" }
+                )
+                GlassBarDivider()
+                GlassBarItem(Icons.Filled.Sync, "تطبیق با سایت‌ها", text = "تطبیق با سایت‌ها", onClick = onMatchAll)
             }
         }
-        item(key = "hero") {
-            if (marvel) JourneyBanner(true) else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(collections.first { it.id == selected }.title, color = TextPrimary,
-                    style = MaterialTheme.typography.headlineMedium)
-                Text(collections.first { it.id == selected }.description, color = TextSecondary)
-            }
-        }
-        if (marvel) item(key = "match-all") {
-            FocusableCard(onClick = onMatchAll) {
-                Text("تطبیق همهٔ فهرست‌ها با سایت‌ها", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = TextPrimary)
-            }
-        }
-        if (marvel) item(key = "coverage") {
-            Text("فهرست مرجع در حال تکمیل است؛ نبود تطبیق، به معنی نبود عنوان در سایت نیست. ترتیب فصل‌ها بر اساس شروع فصل است، نه تک‌تک قسمت‌ها.",
-                color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        if (!marvel) item(key = "hero") {
+            Text(collections.first { it.id == selected }.description, color = TextSecondary)
         }
         if (marvel) item(key = "collections") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(6.dp)) {
@@ -176,36 +186,6 @@ fun JourneyScreen(
                         }
                     }
                 }
-            }
-        }
-        if (marvel || selected in setOf("wick", "starwars")) item(key = "formats") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp)) {
-                items(listOf("") + JourneyFormat.entries.map { it.name }, key = { it }) { name ->
-                    FocusableCard(onClick = { formatName = name }) {
-                        Text((if (formatName == name) "✓ " else "") +
-                            (JourneyFormat.entries.firstOrNull { it.name == name }?.label ?: "همه"),
-                            Modifier.padding(horizontal = 18.dp, vertical = 14.dp), color = TextPrimary)
-                    }
-                }
-            }
-        }
-        item(key = "count") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            FocusableCard(onClick = { matchedOnly = !matchedOnly }) {
-                Text((if (matchedOnly) "✓ " else "") + "فقط عنوان‌های تطبیق‌یافته",
-                    Modifier.padding(horizontal = 18.dp, vertical = 14.dp), color = TextPrimary)
-            }
-            if (!marvel) FocusableCard(onClick = onMatchAll) {
-                Text("تطبیق همهٔ فهرست‌ها", Modifier.padding(horizontal = 18.dp, vertical = 14.dp), color = TextPrimary)
-            }
-            }
-            Text(if (result == null) "در حال تطبیق با آرشیو…" else
-                "${matches.size} اثر/فصل در مرجع · ${matches.count { it.media != null }} تطبیق در آرشیو ذخیره‌شده" +
-                    if (!catalogReady) " · بارگذاری کش ادامه دارد" else "",
-                color = TextSecondary)
-            if (!marvel) Text("بدون تطبیق ≠ ناموجود در سایت · ترتیب انتشار، نه ترتیب داستان",
-                color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
         itemsIndexed(visible, key = { _, match -> match.work.id }) { index, match ->

@@ -20,7 +20,10 @@ import com.amin.tvos.AminTvApp
 import com.amin.tvos.browser.SiteSearchEngine
 import com.amin.tvos.data.*
 import com.amin.tvos.data.model.*
-import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBarItem
+import com.amin.tvos.ui.components.PageHeader
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sync
 import com.amin.tvos.ui.spotlight.SpotlightActivity
 import com.amin.tvos.ui.theme.*
 import kotlinx.coroutines.*
@@ -141,18 +144,15 @@ class MarathonDiscoveryActivity:ComponentActivity() {
         LaunchedEffect(Unit) { withFrameNanos {};firstFocus.requestFocus() }
         LazyColumn(Modifier.fillMaxSize().background(Ink),contentPadding=PaddingValues(48.dp,24.dp),
             verticalArrangement=Arrangement.spacedBy(20.dp)) {
-            item(key="back") { Row(horizontalArrangement=Arrangement.spacedBy(20.dp)) {
-                FocusableCard(Modifier.focusRequester(firstFocus),onClick={finish()}) { Text("بازگشت به ماراتون‌ها",Modifier.padding(18.dp),color=TextPrimary) }
-                FocusableCard(enabled=!busy,onClick={ job=lifecycleScope.launch {
-                    try { discover(true) } catch(error:CancellationException){throw error}
-                    catch(error:Exception){status="بروزرسانی ناموفق بود؛ داده‌های قبلی محفوظ‌اند."}
-                } }) { Text("بررسی دوباره",Modifier.padding(18.dp),color=TextPrimary) }
-            } }
-            item(key="heading") { Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(family?.title?:"کاوش مجموعه",color=TextPrimary,style=MaterialTheme.typography.headlineMedium)
-                Text("کاوش خانواده در سایت‌ها؛ نه فهرست مرجعِ کامل و ممیزی‌شده. نتیجهٔ جستجو ممکن است همهٔ شاخه‌ها، نام‌های متفاوت یا فصل‌ها را پوشش ندهد.",
-                    color=TextSecondary,style=MaterialTheme.typography.bodyMedium)
-                Text(status,color=TextPrimary)
+            item(key="back") { Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                PageHeader(title=family?.title?:"کاوش مجموعه",subtitle=status,onBack={finish()},
+                    backModifier=Modifier.focusRequester(firstFocus)) {
+                    GlassBarItem(Icons.Filled.Sync,"بررسی دوباره",text="بررسی دوباره",enabled=!busy,
+                        iconTint=if(busy)CinemaRed else null) { job=lifecycleScope.launch {
+                        try { discover(true) } catch(error:CancellationException){throw error}
+                        catch(error:Exception){status="بروزرسانی ناموفق بود؛ داده‌های قبلی محفوظ‌اند."}
+                    } }
+                }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth(),color=CinemaRed)
             } }
             if(results.isEmpty())item(key="empty-art") {

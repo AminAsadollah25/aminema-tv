@@ -3,9 +3,10 @@ package com.amin.tvos.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -18,6 +19,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amin.tvos.data.*
 import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBarItem
+import com.amin.tvos.ui.components.GlassBarMenu
+import com.amin.tvos.ui.components.PageHeader
 import com.amin.tvos.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,38 +62,19 @@ internal fun MarathonAtlasGrid(
         contentPadding=PaddingValues(48.dp,24.dp),horizontalArrangement=Arrangement.spacedBy(20.dp),
         verticalArrangement=Arrangement.spacedBy(20.dp)) {
         item(key="header",span={GridItemSpan(maxLineSpan)}) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(24.dp)) {
-                FocusableCard(if(focusId.isBlank())Modifier.focusRequester(initialFocus) else Modifier,onClick=onBack) {
-                    Text("بازگشت به خانه",Modifier.padding(18.dp),color=TextPrimary)
-                }
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Text("ماراتون سینمایی",color=TextPrimary,style=MaterialTheme.typography.headlineMedium)
-                    Text("${families.size} خانوادهٔ پژوهشی · ${MarathonAtlas.groups.size} سبک · یک مجموعه، یک انتخاب",
-                        color=TextSecondary,style=MaterialTheme.typography.bodyMedium)
-                }
-                FocusableCard(Modifier.widthIn(max=180.dp),onClick={keyboard=true}) {
-                    Text(query.ifBlank {"جستجوی مجموعه"},Modifier.padding(16.dp),color=TextPrimary,
-                        maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-                if(query.isNotBlank())FocusableCard(onClick={onQuery("")}) { Text("پاک‌کردن",Modifier.padding(16.dp),color=TextPrimary) }
+            val all="همهٔ سبک‌ها"
+            PageHeader(
+                title="ماراتون سینمایی",
+                subtitle=error.ifBlank {"${visible.size} مجموعه"},
+                onBack=onBack,
+                backModifier=if(focusId.isBlank())Modifier.focusRequester(initialFocus) else Modifier
+            ) {
+                GlassBarMenu("سبک",listOf(all)+MarathonAtlas.groups.map {it.title},
+                    MarathonAtlas.groups.firstOrNull {it.id==groupId}?.title?:all,
+                    { title -> onGroup(MarathonAtlas.groups.firstOrNull {it.title==title}?.id.orEmpty()) },columns=3)
+                GlassBarItem(Icons.Filled.Search,"جستجوی مجموعه",text=query.take(18).ifBlank {"جستجو"}) {keyboard=true}
+                if(query.isNotBlank())GlassBarItem(Icons.Filled.Close,"پاک‌کردن جستجو") {onQuery("")}
             }
-        }
-        item(key="groups",span={GridItemSpan(maxLineSpan)}) {
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(6.dp)) {
-                items(listOf(MarathonGroup("","همهٔ مجموعه‌ها",0f))+MarathonAtlas.groups,key={it.id}) { group ->
-                    FocusableCard(onClick={onGroup(group.id)}) {
-                        Text((if(group.id==groupId)"✓ " else "")+group.title,
-                            Modifier.background(if(group.id==groupId)CinemaRed.copy(alpha=.28f) else SurfaceElevated)
-                                .padding(horizontal=18.dp,vertical=14.dp),color=TextPrimary,
-                            style=MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
-        item(key="scope",span={GridItemSpan(maxLineSpan)}) {
-            Text(if(error.isNotBlank())error else
-                "${visible.size} خانواده · «مرجع انتشار» = فهرست فعلی ممیزی‌شده · «کاوش» = نتایج مرتبط سایت‌ها، نه آرشیو کامل",
-                color=TextSecondary,style=MaterialTheme.typography.bodyMedium)
         }
         if(families.isEmpty())item(key="loading",span={GridItemSpan(maxLineSpan)}) {
             JourneyArtwork("اطلس سینما","atlas","scifi",Modifier.fillMaxWidth().height(150.dp))
@@ -119,7 +104,7 @@ internal fun MarathonAtlasGrid(
                             minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)
                         Text(if(family.referenceId.isNotBlank())"${referenceCounts[family.referenceId]?:0} اثر/فصل در فهرست فعلی" else
                             MarathonAtlas.groups.first {it.id==group}.title,
-                            color=TextPrimary.copy(alpha=.82f),style=MaterialTheme.typography.bodyMedium,
+                            color=TextPrimary.copy(alpha=.82f),style=MaterialTheme.typography.bodyMedium.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Rtl),
                             maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }

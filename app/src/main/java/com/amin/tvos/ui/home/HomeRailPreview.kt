@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import com.amin.tvos.data.model.CatalogItem
 import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.SpotlightItem
@@ -519,7 +520,7 @@ private fun PreviewPanel(
         item.year,
         item.episodeLabel.ifBlank { item.runtime },
         item.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty(),
-        item.genres.firstOrNull().orEmpty()
+        item.genres.firstOrNull()?.toPersianMetadataLabel().orEmpty()
     ).filter { it.isNotBlank() }.joinToString("  •  ")
     Surface(
         modifier = modifier

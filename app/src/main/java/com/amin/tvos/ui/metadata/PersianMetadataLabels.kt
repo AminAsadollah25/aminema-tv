@@ -10,6 +10,35 @@ fun String.toPersianMetadataLabel(): String {
     return PERSIAN_METADATA_LABELS[normalized] ?: trim()
 }
 
+/** One name per genre for filters: every site has its own wording, and some join two genres. */
+fun String.toGenreNames(): List<String> =
+    GENRE_PAIRS[genreKey(this)]
+        ?: listOf(toPersianMetadataLabel().let { GENRE_ALIASES[genreKey(it)] ?: it })
+
+private fun genreKey(value: String): String =
+    value.replace('\u200c', ' ').replace('-', ' ').replace('ي', 'ی').replace('ك', 'ک')
+        .replace(Regex("""\s+"""), " ").trim()
+
+private val GENRE_PAIRS = mapOf(
+    "اکشن و ماجراجویی" to listOf("اکشن", "ماجراجویی"),
+    "علمی تخیلی و فانتزی" to listOf("علمی‌تخیلی", "فانتزی"),
+    "جنگ و سیاست" to listOf("جنگی")
+)
+
+private val GENRE_ALIASES = mapOf(
+    "هیجان انگیز" to "هیجان‌انگیز",
+    "دلهره آور" to "هیجان‌انگیز",
+    "رازآلود" to "معمایی",
+    "علمی تخیلی" to "علمی‌تخیلی",
+    "زندگی نامه" to "زندگی‌نامه",
+    "بیوگرافی" to "زندگی‌نامه",
+    "موزیک" to "موسیقی",
+    "فیلم کوتاه" to "کوتاه",
+    "فیلم اکشن" to "اکشن",
+    "فیلم کمدی" to "کمدی",
+    "فیلم درام" to "درام"
+)
+
 private val PERSIAN_METADATA_LABELS = mapOf(
     "action" to "اکشن",
     "adventure" to "ماجراجویی",

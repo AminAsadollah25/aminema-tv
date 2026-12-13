@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.29.0/code78 — سربرگ مشترک فهرست‌ها، برگشت Home به همان‌جا
+
+دامنه: `RELEASE_NOTES_0.29.0.md` و `TEST_REPORT_0.29.0.md`. انتشار: [v0.29.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.29.0). مرحلهٔ بعد: تأیید روی باکس واقعی (FarsiLand و ParsiFlix با ۱۰۸۰).
+
 ## 0.28.0/code77 — کارایی، نوار بالای Home، صفحهٔ عنوان یک‌صفحه‌ای
 
 دامنه: `RELEASE_NOTES_0.28.0.md` و `TEST_REPORT_0.28.0.md`. انتشار: [v0.28.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.28.0). مرحلهٔ بعد: تأیید روی باکس واقعی (FarsiLand و ParsiFlix با ۱۰۸۰)؛ اصلاح جای Home بعد از «نمایش بیشتر»؛ استفادهٔ تازه از جمله‌های `SmartGreeting` (مالک فعلاً متن را حذف کرد، کد مانده است).

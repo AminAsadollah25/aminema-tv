@@ -1,13 +1,9 @@
 package com.amin.tvos.ui.home
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,8 +13,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,13 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amin.tvos.R
-import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBar
+import com.amin.tvos.ui.components.GlassBarDivider
+import com.amin.tvos.ui.components.GlassBarItem
 import com.amin.tvos.ui.theme.AminShapes
 import com.amin.tvos.ui.theme.CinemaRed
 
@@ -79,56 +73,20 @@ fun HomeTopBar(
             )
         }
         Spacer(Modifier.width(24.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier
-                .background(Color(0xFF1B1B25).copy(alpha = 0.72f), AminShapes.Panel)
-                .border(1.dp, Color.White.copy(alpha = 0.10f), AminShapes.Panel)
-                .padding(4.dp)
-        ) {
+        GlassBar {
             if (greeting.action != GreetingAction.NONE && greeting.actionLabel.isNotBlank()) {
-                BarItem(Icons.Filled.AutoAwesome, greeting.actionLabel, iconTint = CinemaRed) {
-                    onAction(greeting.action)
-                }
-                Spacer(
-                    Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp)
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
+                GlassBarItem(
+                    Icons.Filled.AutoAwesome, greeting.actionLabel, text = greeting.actionLabel, iconTint = CinemaRed
+                ) { onAction(greeting.action) }
+                GlassBarDivider()
             }
-            BarItem(Icons.Filled.Search, "جستجو", onClick = onSearch)
-            BarItem(Icons.Filled.SmartDisplay, "پخش زنده", onClick = onLiveTv)
-            BarItem(
-                Icons.Filled.Sync, "بروزرسانی آرشیوها", iconOnly = true,
+            GlassBarItem(Icons.Filled.Search, "جستجو", text = "جستجو", onClick = onSearch)
+            GlassBarItem(Icons.Filled.SmartDisplay, "پخش زنده", text = "پخش زنده", onClick = onLiveTv)
+            GlassBarItem(
+                Icons.Filled.Sync, "بروزرسانی آرشیوها",
                 iconTint = if (syncing) CinemaRed else null, onClick = onSync
             )
-            BarItem(Icons.Filled.Settings, "تنظیمات", iconOnly = true, onClick = onSettings)
-        }
-    }
-}
-
-/** Frameless until focused, so five actions read as one bar instead of five boxes. */
-@Composable
-private fun BarItem(
-    icon: ImageVector,
-    label: String,
-    iconOnly: Boolean = false,
-    iconTint: Color? = null,
-    onClick: () -> Unit
-) {
-    FocusableCard(shape = AminShapes.Control, flat = true, onClick = onClick) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.height(42.dp).padding(horizontal = if (iconOnly) 11.dp else 14.dp)
-        ) {
-            Icon(
-                icon,
-                contentDescription = if (iconOnly) label else null,
-                tint = iconTint ?: LocalContentColor.current,
-                modifier = Modifier.size(20.dp)
-            )
-            if (!iconOnly) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            GlassBarItem(Icons.Filled.Settings, "تنظیمات", onClick = onSettings)
         }
     }
 }

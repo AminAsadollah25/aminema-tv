@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,12 +119,11 @@ internal fun HomeScreen(
                 it.id == HomeViewModel.MYMOVIZ_SERVICE_ID
         }.sortedBy { if (it.id == "parsiflix") 0 else 1 }
     }
-    val catalogByUrl by androidx.compose.runtime.produceState(
-        initialValue = emptyMap<String, CatalogItem>(),
-        key1 = catalogSections
+    val catalogByUrl by rememberHomeValue(
+        viewModel.homeValues, "catalogByUrl", emptyMap<String, CatalogItem>(), catalogSections
     ) {
         StartupDiagnostics.mark("catalog.index.start")
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val byUrl = LinkedHashMap<String, CatalogItem>()
             for (section in catalogSections) {
                 for (items in listOf(section.all, section.movies, section.series, section.popularSeries, section.curatedMovies, section.featured)) {
@@ -134,15 +134,14 @@ internal fun HomeScreen(
                 }
             }
             byUrl
-        }
-        StartupDiagnostics.mark("catalog.index.end")
+        }.also { StartupDiagnostics.mark("catalog.index.end") }
     }
     val parsiSection = catalogSections.firstOrNull { it.serviceId == "parsiflix" }
     val farsiLandSection = catalogSections.firstOrNull { it.serviceId == HomeViewModel.IRANIAN_SERVICE_ID }
-    val iranianSection by androidx.compose.runtime.produceState<CatalogSection?>(
-        initialValue = null, key1 = parsiSection, key2 = farsiLandSection
+    val iranianSection by rememberHomeValue<CatalogSection?>(
+        viewModel.homeValues, "iranianSection", null, parsiSection, farsiLandSection
     ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             com.amin.tvos.data.IranianCatalogMerge.section(parsiSection, farsiLandSection)
         }
     }
@@ -157,15 +156,13 @@ internal fun HomeScreen(
             service.id to service.sourceLabel.ifBlank { service.name }
         }
     }
-    val internationalCanonical by androidx.compose.runtime.produceState(
-        initialValue = Triple(
-            emptyList<CanonicalMedia>(), emptyList<CanonicalMedia>(), emptyList<CanonicalMedia>()
-        ),
-        key1 = filmRoozSection, key2 = myMovizSection,
-        key3 = titleMetadata to providerNames
+    val internationalCanonical by rememberHomeValue(
+        viewModel.homeValues, "internationalCanonical",
+        Triple(emptyList<CanonicalMedia>(), emptyList<CanonicalMedia>(), emptyList<CanonicalMedia>()),
+        filmRoozSection, myMovizSection, titleMetadata, services
     ) {
         StartupDiagnostics.mark("canonical.home.start")
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             fun merged(
                 filmRoozItems: List<CatalogItem>,
                 myMovizItems: List<CatalogItem>
@@ -183,16 +180,15 @@ internal fun HomeScreen(
                 merged(filmRoozSection?.movies.orEmpty(), myMovizSection?.movies.orEmpty()),
                 merged(filmRoozSection?.series.orEmpty(), myMovizSection?.series.orEmpty())
             )
-        }
-        StartupDiagnostics.mark("canonical.home.end")
+        }.also { StartupDiagnostics.mark("canonical.home.end") }
     }
     val internationalCanonicalAll = internationalCanonical.first
     val internationalCanonicalMovies = internationalCanonical.second
     val internationalCanonicalSeries = internationalCanonical.third
-    val canonicalMediaByUrl by androidx.compose.runtime.produceState(
-        initialValue = emptyMap<String, CanonicalMedia>(), key1 = internationalCanonical
+    val canonicalMediaByUrl by rememberHomeValue(
+        viewModel.homeValues, "canonicalMediaByUrl", emptyMap<String, CanonicalMedia>(), internationalCanonical
     ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             buildMap {
                 for (row in listOf(internationalCanonicalAll, internationalCanonicalMovies, internationalCanonicalSeries)) {
                     for (media in row) {
@@ -679,6 +675,7 @@ internal fun HomeScreen(
     }
 
     val scrollState = rememberLazyListState()
+    val libraryReturn = rememberReturnFocus()
     val coroutineScope = rememberCoroutineScope()
     // Local, unpublished interaction pilot for the featured and four primary catalog rails.
     val railPreview = remember { HomeRailPreviewState() }
@@ -738,8 +735,10 @@ internal fun HomeScreen(
             scrollState.animateScrollToItem(1 + featuredRows.size + index)
         }
     }
-    var headerEntered by remember { mutableStateOf(false) }
-    var heroEntered by remember { mutableStateOf(false) }
+    // Saved, so the entrance only plays once: replaying it on return from another page would
+    // change the heights above the saved scroll position.
+    var headerEntered by rememberSaveable { mutableStateOf(false) }
+    var heroEntered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         headerEntered = true
         delay(120L)
@@ -884,7 +883,9 @@ internal fun HomeScreen(
                         }
                     },
                     onOpen = { openSpotlight(spotlightForCatalog(it)) },
+                    openAllModifier = libraryReturn.target(title),
                     onOpenAll = {
+                        libraryReturn.title = title
                         onOpenLibrary(
                             title,
                             { latestSections ->
@@ -1119,7 +1120,9 @@ internal fun HomeScreen(
             onFilterChange = {},
             onRefresh = { onRefreshCatalog(HomeViewModel.INTERNATIONAL_SERVICE_ID) },
             onOpen = { openSpotlight(spotlightForCatalog(it)) },
+            openAllModifier = libraryReturn.target("سریال‌های برگزیده"),
             onOpenAll = {
+                libraryReturn.title = "سریال‌های برگزیده"
                 onOpenLibrary(
                     "سریال‌های برگزیده",
                     { latestSections ->

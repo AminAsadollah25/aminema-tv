@@ -7,9 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.selected
@@ -22,6 +25,10 @@ import com.amin.tvos.data.*
 import com.amin.tvos.data.model.*
 import com.amin.tvos.ui.components.CatalogCard
 import com.amin.tvos.ui.components.FocusableCard
+import com.amin.tvos.ui.components.GlassBarDivider
+import com.amin.tvos.ui.components.GlassBarItem
+import com.amin.tvos.ui.components.GlassBarMenu
+import com.amin.tvos.ui.components.PageHeader
 import com.amin.tvos.ui.spotlight.SpotlightActivity
 import com.amin.tvos.ui.theme.*
 import kotlinx.coroutines.*
@@ -64,7 +71,7 @@ class GenreArchiveActivity : ComponentActivity() {
                         val sections by app.catalogRepository.sections.collectAsState()
                         val metadata by app.catalogRepository.titleMetadata.collectAsState()
                         CatalogLibraryScreen(
-                            title = "${query.genre.category.label} · ذخیره‌شدهٔ همهٔ منابع",
+                            title = "${query.genre.category.label} · همهٔ منابع",
                             itemsProvider = { GenreDiscovery.select(query.genre.category, sections, metadata) },
                             catalogRevision = sections, refreshingServices = emptySet(), providerIds = emptySet(),
                             onRefresh = {}, onLoadMore = { _, done -> done() },
@@ -172,23 +179,23 @@ class GenreArchiveActivity : ComponentActivity() {
         LaunchedEffect(query, number) { grid.scrollToItem(0) }
         Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Chip("بازگشت", onClick = { finish() })
-                Text("${query.genre.category.label} · آرشیو مای‌موویز", color = TextPrimary, style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f))
-                Chip("ذخیره‌شدهٔ همه منابع", onClick = { stopRequest(); cachedMode = true })
-                Chip("بروزرسانی", enabled = ready && !loading, onClick = { request(query, number, true) })
+            PageHeader(
+                title = query.genre.category.label,
+                subtitle = "آرشیو مای‌موویز · صفحهٔ $number" +
+                    (displayedPage?.totalCount?.let { " · $it نتیجه" } ?: ""),
+                onBack = { finish() }
+            ) {
+                GlassBarMenu(ArchiveType.entries.first().label, ArchiveType.entries.map { it.label }, query.type.label,
+                    { label -> ArchiveType.entries.first { it.label == label }
+                        .let { if (ready && query.type != it) request(query.copy(type = it), 1) } })
+                GlassBarMenu(ArchiveSort.entries.first().label, ArchiveSort.entries.map { it.label }, query.sort.label,
+                    { label -> ArchiveSort.entries.first { it.label == label }
+                        .let { if (ready && query.sort != it) request(query.copy(sort = it), 1) } })
+                GlassBarDivider()
+                GlassBarItem(null, "همهٔ منابع", text = "همهٔ منابع") { stopRequest(); cachedMode = true }
+                GlassBarItem(Icons.Filled.Sync, "بروزرسانی", enabled = ready && !loading,
+                    iconTint = if (loading) CinemaRed else null) { request(query, number, true) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ArchiveType.entries.forEach { type -> Chip(type.label, query.type == type, ready,
-                    onClick = { if (query.type != type) request(query.copy(type = type), 1) }) }
-                Spacer(Modifier.width(18.dp))
-                ArchiveSort.entries.forEach { sort -> Chip(sort.label, query.sort == sort, ready,
-                    onClick = { if (query.sort != sort) request(query.copy(sort = sort), 1) }) }
-            }
-            Text("صفحه $number · ${displayedItems.size} عنوان دریافت‌شده" +
-                (displayedPage?.totalCount?.let { " · $it نتیجه طبق سایت" } ?: "") +
-                " · هر صفحه جدا دریافت می‌شود", color = TextSecondary)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CinemaRed)
             if (error.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(error, color = TextSecondary, modifier = Modifier.weight(1f))
@@ -202,18 +209,17 @@ class GenreArchiveActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
                 contentPadding = PaddingValues(10.dp), modifier = Modifier.weight(1f)) {
                 items(displayedItems, key = { it.contentUrl }) { item ->
-                    CatalogCard(item, onClick = { openTitle(item) }, posterHeight = 166.dp,
+                    CatalogCard(item, onClick = { openTitle(item) }, posterHeight = 166.dp, showKind = false,
                         footerLabel = listOf(item.year, item.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty())
                             .filter(String::isNotBlank).joinToString(" · "))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Chip("صفحه قبل", enabled = ready && !loading && number > 1,
                     onClick = { request(query, number - 1) })
                 Chip("صفحه بعد", enabled = ready && !loading && page?.nextUrl?.isNotBlank() == true,
                     onClick = { request(query, number + 1) })
-                Text("امتیاز و ترتیب از خود سایت است؛ تعداد رأی و صحت امتیاز سایت تضمین نمی‌شود.",
-                    color = TextSecondary, modifier = Modifier.padding(10.dp))
+                Text("ترتیب و امتیاز از خود سایت است", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

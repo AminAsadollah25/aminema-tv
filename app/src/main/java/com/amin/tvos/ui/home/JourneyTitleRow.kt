@@ -45,7 +45,7 @@ internal fun JourneyTitleRow(
                     maxLines=2,overflow=TextOverflow.Ellipsis)
                 Text(if(media==null) "تطبیق قطعی هنوز پیدا نشده" else
                     "${media.variants.map { it.providerId }.distinct().size} منبع · اطلاعات و پخش",
-                    color=TextPrimary.copy(alpha=.84f),style=MaterialTheme.typography.labelLarge)
+                    color=TextPrimary.copy(alpha=.84f),style=MaterialTheme.typography.labelLarge.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Rtl))
             }
             Text(if(media==null) "بررسی عنوان" else "جزئیات  ›",color=TextPrimary,
                 style=MaterialTheme.typography.labelLarge)
