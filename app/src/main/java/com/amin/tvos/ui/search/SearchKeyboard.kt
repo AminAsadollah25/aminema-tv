@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -38,6 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,7 +76,17 @@ fun SearchKeyboard(
     onClear: () -> Unit,
     onToggleLanguage: () -> Unit,
     onSubmit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shorter keys, so live results fit under the keyboard on the same screen. */
+    compact: Boolean = false,
+    /** Short live status at the end of the input line, e.g. "۱۲ نتیجه". */
+    status: String = "",
+    statusBusy: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    /** Attached to the first letter key, so the page can start with the remote on the keys. */
+    initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
+    /** Where down from the bottom key row goes; null keeps the default. */
+    resultsFocus: androidx.compose.ui.focus.FocusRequester? = null
 ) {
     val rows = if (persian) PERSIAN_QWERTY_ROWS else LATIN_QWERTY_ROWS
     val canSearch = query.trim().length >= 2
@@ -84,21 +101,28 @@ fun SearchKeyboard(
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         shadowElevation = 18.dp
     ) {
+        CompositionLocalProvider(LocalKeyHeight provides if (compact) 32.dp else 39.dp) {
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = if (compact) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
         ) {
-            SearchDisplay(query = query, persian = persian)
+            SearchDisplay(query = query, persian = persian, height = if (compact) 46.dp else 58.dp,
+                status = status, busy = statusBusy, onBack = onBack)
 
             // Keep the familiar staggered QWERTY geometry. Re-wrapping the Persian alphabet
             // into equal ten-key rows looks tidy but destroys physical-keyboard muscle memory.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)) {
                     EqualKeyRow(DIGITS, onKey)
-                    rows.forEach { row -> QwertyKeyRow(row, onKey) }
+                    rows.forEachIndexed { i, row -> QwertyKeyRow(row, onKey, if (i == 0) initialFocus else null) }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                            resultsFocus != null &&
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionDown &&
+                                runCatching { resultsFocus.requestFocus() }.isSuccess
+                        },
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -176,14 +200,22 @@ fun SearchKeyboard(
             }
         }
     }
+    }
 }
 
 @Composable
-private fun SearchDisplay(query: String, persian: Boolean) {
+private fun SearchDisplay(
+    query: String,
+    persian: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    status: String,
+    busy: Boolean,
+    onBack: (() -> Unit)?
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp),
+            .height(height),
         color = Color.Black.copy(alpha = 0.32f),
         shape = AminShapes.Card,
         border = BorderStroke(
@@ -222,12 +254,19 @@ private fun SearchDisplay(query: String, persian: Boolean) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (query.isNotBlank()) {
+            if (busy) {
                 Spacer(Modifier.width(12.dp))
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = CinemaRed, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)
+                )
+            }
+            if (status.isNotBlank()) {
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "${query.length}/60",
+                    text = status,
                     color = TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -242,6 +281,22 @@ private fun SearchDisplay(query: String, persian: Boolean) {
                     color = TextSecondary,
                     style = MaterialTheme.typography.labelLarge
                 )
+            }
+            if (onBack != null) {
+                Spacer(Modifier.width(10.dp))
+                DeckKey(
+                    label = "",
+                    modifier = Modifier.width(52.dp),
+                    contentDescription = "بازگشت",
+                    tone = KeyTone.SECONDARY,
+                    onClick = onBack
+                ) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }
@@ -264,7 +319,11 @@ private fun EqualKeyRow(keys: List<String>, onKey: (String) -> Unit) {
 }
 
 @Composable
-private fun QwertyKeyRow(row: QwertyRow, onKey: (String) -> Unit) {
+private fun QwertyKeyRow(
+    row: QwertyRow,
+    onKey: (String) -> Unit,
+    firstKeyFocus: androidx.compose.ui.focus.FocusRequester? = null
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -272,10 +331,12 @@ private fun QwertyKeyRow(row: QwertyRow, onKey: (String) -> Unit) {
         if (row.edgeInset > 0f) {
             Spacer(Modifier.weight(row.edgeInset))
         }
-        row.keys.forEach { key ->
+        row.keys.forEachIndexed { index, key ->
             DeckKey(
                 label = key,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).let { m ->
+                    if (index == 0 && firstKeyFocus != null) m.focusRequester(firstKeyFocus) else m
+                },
                 onClick = { onKey(key) }
             )
         }
@@ -326,7 +387,7 @@ private fun DeckKey(
 
     Surface(
         modifier = modifier
-            .height(39.dp)
+            .height(LocalKeyHeight.current)
             .alpha(if (enabled) 1f else 0.34f)
             .scale(scale)
             .onFocusChanged { dpadFocused = it.isFocused || it.hasFocus }
@@ -366,6 +427,8 @@ private fun DeckKey(
         }
     }
 }
+
+private val LocalKeyHeight = androidx.compose.runtime.compositionLocalOf { 39.dp }
 
 private val DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 

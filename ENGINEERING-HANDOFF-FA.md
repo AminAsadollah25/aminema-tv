@@ -1,5 +1,13 @@
 # سند فنی مداوم Aminema
 
+## 0.31.0/code83 — `LiveSearch`، صفحهٔ جستجوی یکپارچه
+
+- **`data/LiveSearch.kt`:** تطبیق محلی روی کش کاتالوگ (`sections`: all/movies/series/featured، یکتا با `canonicalContentUrl`) روی `title` و `sourceTitle`. `fold` همان تاکردن `CanonicalText` است ولی کلمه‌ها جدا می‌مانند (ZWNJ = فاصله). امتیاز: برابر ۱۰۰ > شروع ۹۰ > شروع همهٔ کلمه‌ها به ترتیب ۸۰ > شامل ۶۰ > شبیه ۳۵. «شبیه» = آخرین کلمهٔ تایپ‌شده با فاصلهٔ ویرایش ۱ (۲ از هفت حرف) نسبت به شروع یک کلمهٔ عنوان، **فقط از پنج حرف**؛ کمتر از آن «استخ» به «است/استاد» می‌خورد. حداقل پرسش `MIN_QUERY = 2`. تست: `LiveSearchTest`.
+- **`SearchActivity`:** `SearchScreen` = کیبورد فشرده (`compact`، کلید ۳۲dp) + `LiveResults` (`LazyRow` از `CatalogCard` با عرض ۱۱۲ و پوستر ۱۶۸، `showKind=false` چون برچسب نوع زیر نشان دوبله می‌رفت). نتایج در `produceState` روی `Dispatchers.Default`: محلی + جواب سایت‌ها، با `CanonicalLibrary.fromSearchResults` گروه و با بیشترین امتیاز گونه‌ها مرتب، حداکثر ۴۰. جواب سایت که با متن فعلی نمی‌خواند فقط وقتی می‌ماند که برای همین پرسش آمده و به خط دیگر است (اسم انگلیسی برای پرسش فارسی یا برعکس)، حداکثر ۸ (`SITE_ONLY_SCORE`/`MAX_SITE_ONLY`). جواب‌های قدیمی‌تر تا وقتی با متن فعلی بخوانند نگه داشته می‌شوند تا لیست فوراً کوچک شود.
+- **جستجوی سایت‌ها:** `LaunchedEffect(query)` با `REMOTE_DEBOUNCE_MS = 900`، یا فوری با کلید «جستجو» (`runRemoteSearch`). `SiteSearchEngine.currentQuery` اضافه شد و `applyResults`/`applyFailure` جوابی را که مال `remoteQuery` فعلی نیست دور می‌ریزند. اسکریپت‌های جستجو، کوکی، UA و Referer دست نخورده‌اند.
+- **فوکوس (مهم):** وب‌ویوهای مخفی `SiteSearchEngine` قابل فوکوس بودند و فوکوس ریموت را می‌گرفتند؛ حالا `isFocusable=false` و `FOCUS_BLOCK_DESCENDANTS`. پایین از ردیف آخر کیبورد با `onPreviewKeyEvent` روی همان ردیف به `resultsFocus` (اولین نتیجه) می‌رود؛ `focusProperties { down = … }` روی Row اینجا فوکوس را قفل می‌کرد. فوکوس اولیه روی اولین کلید حروف (`initialFocus`).
+- **`SearchKeyboard`:** پارامترهای `compact`، `status`/`statusBusy` (به جای شمارندهٔ `n/60`)، `onBack`، `initialFocus`، `resultsFocus`. ارتفاع کلید از `LocalKeyHeight`.
+
 ## 0.30.0/code82 — `HomeShowcase`، `CastStrip`
 
 - **`ui/home/HomeShowcase.kt`:** جای دو ردیف `featuredRows`. اولین آیتم `LazyColumn` (کلید `featured-showcase`) و `HomeTopBar` روی آن (`topBar()` در `HomeScreen`). اسلایدها: `featured` خارجی و ایرانی یکی‌درمیان، خارجی اول، `distinctBy(canonicalContentUrl)`، هر کدام `spotlightForCatalog`. ساعت ۹ ثانیه؛ وقتی فوکوس داخل است یا تریلر پخش می‌شود می‌ایستد. فقط وقتی `showcaseVisible` (بیش از دوسوم دیده می‌شود) و Home در RESUMED است فعال است.

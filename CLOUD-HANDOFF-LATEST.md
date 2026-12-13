@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.31.0/code83 — جستجوی همزمان با تایپ
+
+دامنه: `RELEASE_NOTES_0.31.0.md` و `TEST_REPORT_0.31.0.md`. انتشار: [v0.31.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.31.0). مرحلهٔ بعد: تأیید جستجو روی باکس واقعی، جستجوی نام انگلیسیِ فیلم ایرانی.
+
 ## 0.30.0/code82 — اسلایدشوی برگزیده‌ها، دایره‌های بازیگران، پوستر فقط بدون عکس افقی
 
 دامنه: `RELEASE_NOTES_0.30.0.md` و `TEST_REPORT_0.30.0.md`. انتشار: [v0.30.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.30.0). مرحلهٔ بعد: جستجو؛ تأیید اسلایدشو و تریلر داخل آن روی باکس واقعی.

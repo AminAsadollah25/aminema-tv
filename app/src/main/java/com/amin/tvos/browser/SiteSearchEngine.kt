@@ -42,6 +42,10 @@ class SiteSearchEngine(
     private val webView = WebView(context).apply {
         alpha = 0f
         setBackgroundColor(Color.TRANSPARENT)
+        // Hidden worker page: it must never take the remote's focus from the search screen.
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -85,6 +89,9 @@ class SiteSearchEngine(
         scriptStarted = true
         view.postDelayed({ onStage("searching"); view.evaluateJavascript(script(service, pendingQuery), null) }, delay)
     }
+
+    /** The query this engine is working on; results always belong to the latest one. */
+    val currentQuery: String get() = pendingQuery
 
     /** Loads the service origin once, then queries it from inside that origin. */
     fun search(service: StreamingService, query: String) {

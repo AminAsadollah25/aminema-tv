@@ -67,6 +67,19 @@ import com.amin.tvos.ui.theme.SurfaceDark
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
 import com.amin.tvos.ui.spotlight.SpotlightActivity
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.focusRequester
+import com.amin.tvos.data.LiveSearch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,7 +95,8 @@ class SearchActivity : ComponentActivity() {
 
     private var query by mutableStateOf("")
     private var persianLayout by mutableStateOf(true)
-    private var keyboardVisible by mutableStateOf(true)
+    /** The query last sent to the sites' own search; their answers must belong to it. */
+    private var remoteQuery by mutableStateOf("")
     private var groups by mutableStateOf(
         SEARCH_SERVICE_IDS.associateWith(::SearchGroup)
     )
@@ -154,6 +168,8 @@ class SearchActivity : ComponentActivity() {
     }
 
     private fun applyResults(serviceId: String, results: List<SearchResult>) {
+        // A site may still answer an older query after the user typed on; drop that answer.
+        if (engines[serviceId]?.currentQuery != remoteQuery) return
         val combined = if (serviceId == "farsiland") {
             (cachedFarsiLandMatches() + results).distinctBy {
                 ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)
@@ -183,32 +199,43 @@ class SearchActivity : ComponentActivity() {
     }
 
     private fun applyFailure(serviceId: String, reason: String) {
+        if (engines[serviceId]?.let { it.currentQuery != remoteQuery } == true) return
         val cached = if (serviceId == "farsiland") cachedFarsiLandMatches() else emptyList()
         groups = groups + (
             serviceId to SearchGroup(serviceId, cached, false, reason, searched = true)
             )
     }
 
-    private fun runSearch() {
+    /**
+     * Asks every site's own search. Called by itself a moment after typing stops, or at once
+     * from the keyboard's search key; local results do not wait for it.
+     */
+    private fun runRemoteSearch() {
         val trimmed = query.trim()
-        if (trimmed.length < 2) return
-        keyboardVisible = false
+        if (trimmed.length < LiveSearch.MIN_QUERY || trimmed == remoteQuery) return
+        remoteQuery = trimmed
         val services = SEARCH_SERVICE_IDS.mapNotNull { serviceId ->
             val service = app.servicesRepository.findById(serviceId)
             if (service == null) applyFailure(serviceId, "سرویس تنظیم نشده است")
             else groups = groups + (
-                serviceId to SearchGroup(serviceId, loading = true, searched = true)
+                serviceId to SearchGroup(serviceId, groups[serviceId]?.results.orEmpty(), loading = true, searched = true)
                 )
             service
         }
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            // Show "searching" first, then start one browser at a time instead of four at once.
+            // One browser at a time instead of four at once.
             services.forEach { service ->
                 delay(ENGINE_START_GAP_MS)
                 engineFor(service.id).search(service, trimmed)
             }
         }
+    }
+
+    private fun clearRemote() {
+        searchJob?.cancel()
+        remoteQuery = ""
+        groups = SEARCH_SERVICE_IDS.associateWith(::SearchGroup)
     }
 
     private fun open(media: CanonicalMedia) {
@@ -254,197 +281,153 @@ class SearchActivity : ComponentActivity() {
     @Composable
     private fun SearchScreen() {
         val titleMetadata by app.catalogRepository.titleMetadata.collectAsState()
-        val providerNames = remember(groups) {
+        val sections by app.catalogRepository.sections.collectAsState()
+        val providerNames = remember(sections) {
             SEARCH_SERVICE_IDS.associateWith { id ->
                 app.servicesRepository.findById(id)?.let { service ->
                     service.sourceLabel.ifBlank { service.name }
                 }.orEmpty()
             }
         }
-        val canonicalResults = remember(groups, titleMetadata, providerNames) {
-            CanonicalLibrary.fromSearchResults(
-                results = SEARCH_SERVICE_IDS.flatMap { groups[it]?.results.orEmpty() },
-                metadataByUrl = titleMetadata,
-                providerNames = providerNames
-            )
+        // Everything already on the device, one entry per page.
+        val corpus = remember(sections) {
+            sections.flatMap { it.all + it.movies + it.series + it.featured }
+                .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
         }
+
+        // The sites are asked a moment after typing pauses; every keystroke restarts the wait.
+        LaunchedEffect(query) {
+            if (query.trim().length < LiveSearch.MIN_QUERY) { clearRemote(); return@LaunchedEffect }
+            delay(REMOTE_DEBOUNCE_MS)
+            runRemoteSearch()
+        }
+
+        // Local matches at every keystroke, plus the sites' answers, ranked together. An older
+        // site answer is kept only while it still matches what is typed now, so the list
+        // narrows immediately instead of waiting for the new answer.
+        val results by produceState(emptyList<CanonicalMedia>(), query, corpus, groups, titleMetadata) {
+            val typed = query.trim()
+            value = if (typed.length < LiveSearch.MIN_QUERY) emptyList() else withContext(Dispatchers.Default) {
+                val scores = HashMap<String, Int>()
+                val local = LiveSearch.match(typed, corpus).map { (item, score) ->
+                    scores[ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)] = score
+                    SearchResult(item.title, item.kind, item.contentUrl, item.posterUrl, item.serviceId,
+                        year = item.year, imdbId = item.imdbId, hasPersianDub = item.hasPersianDub,
+                        hasPersianSubtitle = item.hasPersianSubtitle)
+                }
+                val answeredNow = remoteQuery == typed
+                val persianQuery = isPersian(typed)
+                var siteOnly = 0
+                val remote = SEARCH_SERVICE_IDS.flatMap { groups[it]?.results.orEmpty() }.filter { result ->
+                    val key = ContentMetadataPolicy.canonicalContentUrl(result.contentUrl)
+                    val score = maxOf(scores[key] ?: 0, LiveSearch.score(typed, listOf(result.title)))
+                    when {
+                        score > 0 -> { scores[key] = score; true }
+                        // A site's own search is loose. A title that does not match what is typed
+                        // is kept only when it is written in the other script (the site's English
+                        // name for a Persian query, or the reverse), which local matching cannot
+                        // judge, and only a few of those.
+                        answeredNow && isPersian(result.title) != persianQuery &&
+                            siteOnly < MAX_SITE_ONLY -> { siteOnly++; scores[key] = SITE_ONLY_SCORE; true }
+                        else -> false
+                    }
+                }
+                CanonicalLibrary.fromSearchResults(local + remote, titleMetadata, providerNames)
+                    .sortedByDescending { media ->
+                        media.variants.maxOfOrNull {
+                            scores[ContentMetadataPolicy.canonicalContentUrl(it.item.contentUrl)] ?: 0
+                        } ?: 0
+                    }
+                    .take(MAX_RESULTS)
+            }
+        }
+        val remoteBusy = groups.values.any { it.loading }
+        val typed = query.trim()
+        val status = when {
+            typed.length < LiveSearch.MIN_QUERY -> ""
+            results.isEmpty() && remoteBusy -> "در حال جستجو…"
+            else -> "${results.size.toPersianDigits()} نتیجه"
+        }
+        val firstResult = remember { FocusRequester() }
+        val firstKey = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(120); runCatching { firstKey.requestFocus() } }
+
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 48.dp, vertical = 20.dp)
+                .padding(horizontal = 48.dp, vertical = 16.dp)
         ) {
-            androidx.compose.runtime.CompositionLocalProvider(
-                LocalLayoutDirection provides LayoutDirection.Rtl
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+            SearchKeyboard(
+                query = query,
+                persian = persianLayout,
+                onKey = { key -> if (query.length < 60) query += key },
+                onBackspace = { query = query.dropLast(1) },
+                onClear = { query = "" },
+                onToggleLanguage = { persianLayout = !persianLayout },
+                onSubmit = {
+                    runRemoteSearch()
+                    if (results.isNotEmpty()) runCatching { firstResult.requestFocus() }
+                },
+                compact = true,
+                status = status,
+                statusBusy = remoteBusy,
+                onBack = { returnToHome() },
+                initialFocus = firstKey,
+                // Down from the bottom key row goes to the best match, not the card that
+                // happens to sit under the key.
+                resultsFocus = if (results.isNotEmpty()) firstResult else null
+            )
+            Spacer(Modifier.height(14.dp))
+            LiveResults(results, typed, remoteBusy, firstResult)
+        }
+    }
+
+    @Composable
+    private fun LiveResults(results: List<CanonicalMedia>, typed: String, busy: Boolean, firstResult: FocusRequester) {
+        val listState = rememberLazyListState()
+        // A new query shows its best match first.
+        LaunchedEffect(typed) { if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            when {
+                typed.length < LiveSearch.MIN_QUERY -> Unit
+                results.isEmpty() && busy -> SearchHint("در آرشیوها می‌گردم…")
+                results.isEmpty() -> SearchHint("چیزی پیدا نشد. املای دیگری یا نام انگلیسی را امتحان کنید.")
+                else -> LazyRow(
+                    state = listState,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    FocusableCard(
-                        shape = AminShapes.Control,
-                        onClick = { returnToHome() }
-                    ) { focused ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(
-                                    if (focused) Color.White.copy(alpha = 0.16f)
-                                    else SurfaceDark,
-                                    AminShapes.Control
-                                )
-                                .padding(horizontal = 17.dp, vertical = 11.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = null
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("بازگشت", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    Column {
-                        Text("جستجو", style = MaterialTheme.typography.displayMedium)
-                        Text(
-                            "یک جستجو، همه آرشیوها",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextSecondary
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // The keyboard owns the screen until there is something to show, then folds
-            // away so the results get the full 1080p height.
-            if (keyboardVisible) {
-                SearchKeyboard(
-                    query = query,
-                    persian = persianLayout,
-                    onKey = { key -> if (query.length < 60) query += key },
-                    onBackspace = { query = query.dropLast(1) },
-                    onClear = { query = "" },
-                    onToggleLanguage = { persianLayout = !persianLayout },
-                    onSubmit = { runSearch() }
-                )
-            } else {
-                CollapsedSearchBar(query = query) { keyboardVisible = true }
-            }
-
-            if (groups.values.any { it.searched }) {
-                Spacer(Modifier.height(24.dp))
-                UnifiedResultGroup(canonicalResults)
-            }
-            Spacer(Modifier.height(32.dp))
-        }
-    }
-
-    @Composable
-    private fun CollapsedSearchBar(query: String, onEdit: () -> Unit) {
-        FocusableCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = AminShapes.Card,
-            onClick = onEdit
-        ) { focused ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        if (focused) CinemaRed.copy(alpha = 0.10f) else SurfaceDark,
-                        AminShapes.Card
-                    )
-                    .padding(horizontal = 20.dp, vertical = 15.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = CinemaRed
-                )
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    query,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1
-                )
-                Text(
-                    "ویرایش جستجو",
-                    color = if (focused) TextPrimary else TextSecondary,
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
-    }
-
-    @Composable
-    private fun UnifiedResultGroup(results: List<CanonicalMedia>) {
-        val scrollState = rememberScrollState()
-        val loading = groups.values.any { it.loading }
-        val errors = SEARCH_SERVICE_IDS.mapNotNull(groups::get)
-            .filter { it.error.isNotBlank() }
-            .joinToString("  •  ") { group ->
-                val name = app.servicesRepository.findById(group.serviceId)?.name
-                    .orEmpty().ifBlank { group.serviceId }
-                "$name: ${group.error}"
-            }
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("نتایج همه آرشیوها", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.width(16.dp))
-                if (loading) {
-                    CircularProgressIndicator(
-                        color = CinemaRed,
-                        modifier = Modifier.height(22.dp).width(22.dp)
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                RailNavigationControls(scrollState)
-            }
-            Spacer(Modifier.height(10.dp))
-            if (errors.isNotBlank()) {
-                Text(
-                    "یک آرشیو پاسخ نداد؛ نتیجه‌های آرشیو دیگر حفظ شد.  $errors",
-                    color = CinemaRed,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            when {
-                loading && results.isEmpty() -> Text(
-                    "در حال جستجو…",
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-
-                results.isEmpty() -> Text(
-                    "چیزی در آرشیوهای پاسخ‌داده پیدا نشد.",
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-
-                else -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.horizontalScroll(scrollState)
-                ) {
-                    results.forEach { media ->
+                    itemsIndexed(results, key = { _, media -> media.canonicalId }) { index, media ->
                         CatalogCard(
                             item = media.representative,
                             footerLabel = if (media.variants.size > 1) {
-                                "${media.variants.size} منبع در دسترس"
+                                "${media.variants.size.toPersianDigits()} منبع"
                             } else {
                                 media.variants.firstOrNull()?.providerName.orEmpty()
                             },
-                            onClick = { open(media) }
+                            posterHeight = RESULT_POSTER_HEIGHT,
+                            // At this size the kind tag would sit under the dub/subtitle badges.
+                            showKind = false,
+                            onClick = { open(media) },
+                            modifier = Modifier
+                                .width(RESULT_CARD_WIDTH)
+                                .animateItem()
+                                .then(if (index == 0) Modifier.focusRequester(firstResult) else Modifier)
                         )
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun SearchHint(text: String) {
+        Text(
+            text,
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp)
+        )
     }
 
     private fun hideSystemUi() {
@@ -465,8 +448,20 @@ class SearchActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun isPersian(text: String) = text.any { it in '\u0600'..'\u06FF' }
+
+    private fun Int.toPersianDigits(): String = toString().map { '۰' + (it - '0') }.joinToString("")
+
     private companion object {
         const val ENGINE_START_GAP_MS = 32L
+        /** Typing pause before the sites themselves are asked. */
+        const val REMOTE_DEBOUNCE_MS = 900L
+        const val MAX_RESULTS = 40
+        /** Found by a site for this exact query, though not by name on the device. */
+        const val SITE_ONLY_SCORE = 20
+        const val MAX_SITE_ONLY = 8
+        val RESULT_CARD_WIDTH = 112.dp
+        val RESULT_POSTER_HEIGHT = 168.dp
         const val IRANIAN_ID = "farsiland"
         const val INTERNATIONAL_ID = "filmrooz"
         const val MYMOVIZ_ID = "mymoviz"
