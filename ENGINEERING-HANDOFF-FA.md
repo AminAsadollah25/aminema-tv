@@ -1,5 +1,12 @@
 # سند فنی مداوم Aminema
 
+## 0.29.2/code80 — `CrossSourceTitles`
+
+- **`data/CrossSourceDubbing.kt` → `CrossSourceTitles`:** `index()` همهٔ رکوردهای FilmRooz و MyMoviz را با «نوع:عنوان نرمال» نگه می‌دارد؛ `widen()` اگر گروه canonical فعلی کمتر از دو منبع دارد، با `CanonicalLibrary.canonicalize` (همان قواعد IMDb/سال/بازیگران) گروه کامل‌تر می‌سازد. `HomeScreen.spotlightForCatalog` از آن استفاده می‌کند.
+- **مهم:** `HomeViewModel.catalogSections` پنجرهٔ محدود Home است؛ برای هر جست‌وجوی کامل از `fullCatalogSections` استفاده کنید. ایندکس فقط با تغییر همان فهرست (مقایسهٔ `===`) دوباره ساخته می‌شود.
+- `SourceSelector` به نام منبعی که `hasPersianDub` دارد « · دوبله» اضافه می‌کند.
+- Spotlight: پس‌زمینهٔ محو عنوان‌های فقط‌پوستری هم `artworkDrift` (base 1.06، pan 1.2%) می‌گیرد.
+
 ## 0.29.1/code79 — FilmRooz promo، دوبلهٔ بین‌منبعی، لودینگ و Back
 
 - **`FilmRoozTrailerLookup`/`FilmRoozPromoPolicy`:** یک خواندن صفحهٔ عنوان (تا `primary: renderingMode`، سریال‌ها تا ~۲MB) → `FilmRoozPromo(trailer, backdrop)`. تریلر: لینک `/trailer/play/` یا اگر صفحه `issettrailer` + `jwplayer("ap_box")` دارد، خود صفحهٔ عنوان (`playableTrailerUrl`). عکس افقی: اول پوستر پلیر صفحهٔ پخش `/stream/<sid>/<titleId>/?lang=original&h=480` (فقط HTML، بدون مدیا؛ همان عکس بنرهای برگزیده)، بعد `image:` تریلر (`/img/1180-662/trailer/…`). regex تصویر یک پوشهٔ میانی کوچک را می‌پذیرد. خواندن صفحهٔ پخش در «مشاهدات اخیر» ثبت نمی‌شود (آزموده).

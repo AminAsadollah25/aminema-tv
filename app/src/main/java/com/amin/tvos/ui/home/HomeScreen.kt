@@ -303,10 +303,25 @@ internal fun HomeScreen(
             .groupBy({ it.first }, { it.second })
     }
 
+    // Lists like FilmRooz's picks hold one site's records; the title page should still offer
+    // the same title on the other site. Home's own sections are a bounded window, so the index
+    // reads the full cached catalogue, built on first open and reused until it changes.
+    val crossSourceCache = remember {
+        arrayOfNulls<Pair<List<CatalogSection>, Map<String, List<CatalogItem>>>>(1)
+    }
+    fun crossSourceIndex(): Map<String, List<CatalogItem>> {
+        val sections = viewModel.fullCatalogSections.value.ifEmpty { catalogSections }
+        crossSourceCache[0]?.takeIf { it.first === sections }?.let { return it.second }
+        return com.amin.tvos.data.CrossSourceTitles.index(sections).also { crossSourceCache[0] = sections to it }
+    }
+
     fun spotlightForCatalog(item: CatalogItem): SpotlightItem {
-        val canonical = canonicalMediaByUrl[
+        val known = canonicalMediaByUrl[
             ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
         ]
+        val canonical = com.amin.tvos.data.CrossSourceTitles.widen(
+            item, known, crossSourceIndex(), titleMetadata, providerNames
+        ) ?: known
         val representative = canonical?.representative ?: item
         val selectedVariant = canonical?.variants?.firstOrNull {
             ContentMetadataPolicy.isSameTopLevelPage(

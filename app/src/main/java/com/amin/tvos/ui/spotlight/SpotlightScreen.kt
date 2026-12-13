@@ -316,9 +316,9 @@ fun SpotlightScreen(
         ) {
             // Background Layer
             if (heroArtUrl.isNotBlank()) {
-                // No RenderEffect blur on low-power TV boxes. A landscape picture drifts slowly
+                // No RenderEffect blur on low-power TV boxes. The background drifts slowly
                 // (a draw-time transform only) while it is the hero, and rests under a fully
-                // shown trailer; the blurred poster stand-in stays still.
+                // shown trailer.
                 val drift by rememberArtworkDrift(motionEnabled && trailerAlpha < 0.99f)
                 Box(modifier = Modifier.fillMaxSize()) {
                     AsyncImage(
@@ -328,10 +328,9 @@ fun SpotlightScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                if (posterOnlyArt) {
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
-                                } else artworkDrift(drift)
+                                // The blurred poster stand-in moves too, more gently.
+                                if (posterOnlyArt) artworkDrift(drift, base = 1.06f, zoom = 0.05f, pan = 0.012f)
+                                else artworkDrift(drift)
                             }
                     )
                     if (posterOnlyArt) {
@@ -1031,7 +1030,9 @@ private fun SourceSelector(
                 modifier = Modifier.size(20.dp)
             )
             Text(
-                source.providerName.ifBlank { source.providerId },
+                // Names the dubbed copy, so choosing the Persian dub is one press.
+                source.providerName.ifBlank { source.providerId } +
+                    if (source.item.hasPersianDub) " · دوبله" else "",
                 color = if (focused) Ink else Color.White,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,

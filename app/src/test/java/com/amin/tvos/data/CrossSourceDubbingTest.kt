@@ -41,4 +41,26 @@ class CrossSourceDubbingTest {
             movies = listOf(film("Fargo", "1996", "https://b.example/movie/1", dub = true)))
         assertEquals(false, CrossSourceDubbing.mark(listOf(series), listOf(other)).single().hasPersianDub)
     }
+
+    @Test fun aSingleSourcePickGainsTheOtherSitesCopyOfTheSameTitle() {
+        val pick = film("Wildwood", "2026", "https://a.example/post/film/1/wildwood/")
+        val dubbed = film("Wildwood (2025)", "", "https://b.example/movie/9", dub = true)
+        val other = film("Wildwood", "2014", "https://b.example/movie/3")
+        val sections = listOf(
+            CatalogSection(serviceId = "filmrooz", curatedMovies = listOf(pick)),
+            CatalogSection(serviceId = "mymoviz", movies = listOf(dubbed, other))
+        )
+        val group = CrossSourceTitles.widen(pick, null, CrossSourceTitles.index(sections), emptyMap(), emptyMap())
+        assertEquals(
+            setOf(pick.contentUrl, dubbed.contentUrl),
+            group?.variants?.map { it.item.contentUrl }?.toSet()
+        )
+        // A remake twelve years apart is never offered as the same title.
+        val lone = film("Wildwood", "2014", "https://a.example/post/film/2/wildwood/")
+        assertEquals(
+            setOf(lone.contentUrl, other.contentUrl),
+            CrossSourceTitles.widen(lone, null, CrossSourceTitles.index(sections), emptyMap(), emptyMap())
+                ?.variants?.map { it.item.contentUrl }?.toSet()
+        )
+    }
 }
