@@ -56,6 +56,14 @@ class FarsiLandPolicyTest {
         assertEquals(0,FarsiLandPolicy.qualityIndex(listOf("Server1")))
         assertNull(FarsiLandPolicy.qualityIndex(listOf("Watch Advert","Download","1080 advertisement")))
     }
+    @Test fun startupFallsBackOneQualityAtATime(){
+        val all=listOf("1080","720","480")
+        assertEquals("720",FarsiLandPolicy.lowerQuality("1080",all,setOf("1080")))
+        assertEquals("480",FarsiLandPolicy.lowerQuality("720",all,setOf("1080","720")))
+        assertEquals("480",FarsiLandPolicy.lowerQuality("1080",listOf("1080","480"),emptySet()))
+        assertNull(FarsiLandPolicy.lowerQuality("480",all,emptySet()))
+        assertNull(FarsiLandPolicy.lowerQuality("2160",all,emptySet()))
+    }
     @Test fun liveHasSeparateServerPolicy(){
         assertEquals(0,FarsiLandPolicy.qualityIndex(listOf("HD","480p","Backup Server"),true))
         assertEquals(0,FarsiLandPolicy.qualityIndex(listOf("Live on Youtube"),true))

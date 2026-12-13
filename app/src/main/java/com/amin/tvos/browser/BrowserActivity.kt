@@ -595,22 +595,11 @@ open class BrowserActivity : ComponentActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
                 val url = request.url.toString().lowercase()
-                val adDomains = listOf(
-                    "yektanet.com", "mediaad.org", "sabavision.com", "clickyab.com",
-                    "tapsell.ir", "tavoos.net", "poshtiban.com", "doubleclick.net",
-                    "googlesyndication.com", "google-analytics.com", "ad.ir", "adro.ir",
-                    "anjammidam.com/banner", "kaprila.com", "magnetadservices.com",
-                    "mgid.com", "popads.net", "exoclick.com", "propellerads.com",
-                    "adnxs.com", "criteo.com", "outbrain.com", "taboola.com",
-                    "adsterra.com", "monetag.com", "juicyads.com", "trafficjunky.com",
-                    "onclickads.com", "clickadu.com", "push.house", "hilltopads.net"
-                )
                 val isBabakRedirectAd = serviceId == "babaktv" &&
                     url.contains("babaktv.com/redirect/ads/")
                 val babakAdPath = serviceId == "babaktv" &&
-                    Regex("/(?:ads?|advert|banner|popunder|popup|clickunder)(?:[/?#]|$)")
-                        .containsMatchIn(url)
-                val isAd = isBabakRedirectAd || babakAdPath || adDomains.any { url.contains(it) }
+                    BABAK_AD_PATH.containsMatchIn(url)
+                val isAd = isBabakRedirectAd || babakAdPath || LIVE_AD_DOMAINS.any { url.contains(it) }
 
                 if (isAd) {
                     return WebResourceResponse("text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0)))
@@ -3643,3 +3632,17 @@ open class BrowserActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
+
+// Checked for every request of a live page, so they are built once instead of per request.
+private val LIVE_AD_DOMAINS = listOf(
+    "yektanet.com", "mediaad.org", "sabavision.com", "clickyab.com",
+    "tapsell.ir", "tavoos.net", "poshtiban.com", "doubleclick.net",
+    "googlesyndication.com", "google-analytics.com", "ad.ir", "adro.ir",
+    "anjammidam.com/banner", "kaprila.com", "magnetadservices.com",
+    "mgid.com", "popads.net", "exoclick.com", "propellerads.com",
+    "adnxs.com", "criteo.com", "outbrain.com", "taboola.com",
+    "adsterra.com", "monetag.com", "juicyads.com", "trafficjunky.com",
+    "onclickads.com", "clickadu.com", "push.house", "hilltopads.net"
+)
+private val BABAK_AD_PATH =
+    Regex("/(?:ads?|advert|banner|popunder|popup|clickunder)(?:[/?#]|$)")

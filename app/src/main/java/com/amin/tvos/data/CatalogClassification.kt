@@ -9,7 +9,9 @@ import java.net.URI
 /** Repair typed rails using ordinary provider routes, never title/name guesses. */
 object CatalogClassification {
     fun classify(item: CatalogItem): CatalogItem {
-        val path = runCatching { URI(item.contentUrl).path }.getOrNull().orEmpty()
+        // Only this provider's routes are read here; other services skip the URL parse.
+        val path = if (item.serviceId != "mymoviz") "" else
+            runCatching { URI(item.contentUrl).path }.getOrNull().orEmpty()
         val kind = when {
             item.serviceId == "mymoviz" && path.startsWith("/tvshows/") -> CatalogKind.SERIES
             item.serviceId == "mymoviz" && path.startsWith("/movies/") -> CatalogKind.MOVIE
@@ -23,13 +25,18 @@ object CatalogClassification {
     }
 
     fun normalize(section: CatalogSection): CatalogSection {
+        // The same title sits in several rails, so each address is canonicalized once.
+        val canonical = HashMap<String, String>()
+        fun key(item: CatalogItem) = canonical.getOrPut(item.contentUrl) {
+            ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
+        }
         val all = section.all.map(::classify)
         val movies = section.movies.map(::classify)
         val series = section.series.map(::classify)
         fun typed(primary: List<CatalogItem>, secondary: List<CatalogItem>, kind: CatalogKind) =
             (primary + secondary.filter { it.kind == kind })
                 .filter { it.kind == kind }
-                .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
+                .distinctBy(::key)
         return section.copy(
             all = all,
             movies = typed(movies, series + all, CatalogKind.MOVIE),

@@ -53,10 +53,10 @@ class QuickMenuOverlay(
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FA15151D"))
                 cornerRadii = floatArrayOf(
-                    dp(24).toFloat(), dp(24).toFloat(),
+                    dp(12).toFloat(), dp(12).toFloat(),
                     0f, 0f,
                     0f, 0f,
-                    dp(24).toFloat(), dp(24).toFloat()
+                    dp(12).toFloat(), dp(12).toFloat()
                 )
             }
             setOnClickListener { /* Do not close for clicks inside the panel. */ }
@@ -182,13 +182,13 @@ class QuickMenuOverlay(
                 typeface = if (accent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 minHeight = 0
                 minimumHeight = 0
-                background = rounded(if (accent) "#B80B14" else "#2B2B36", 12)
+                background = rounded(if (accent) "#B80B14" else "#2B2B36", 8)
                 setOnFocusChangeListener { view, focused ->
                     view.background = rounded(
                         if (focused) "#E50914"
                         else if (accent) "#B80B14"
                         else "#2B2B36",
-                        12
+                        8
                     )
                 }
                 setOnClickListener {

@@ -49,6 +49,11 @@ object FarsiLandPolicy {
         return clean.indexOfFirst { it in setOf("server1","server 1","live on youtube","backup server") }
             .takeIf { it>=0 }
     }
+    /** The site opens one of three players at random; this is the one the app can drive. */
+    const val SUPPORTED_PLAYER = "Player 2"
+    /** Next lower ordinary quality, or null when there is nothing left to try. */
+    fun lowerQuality(current:String, available:List<String>, tried:Set<String>):String? =
+        listOf("1080","720","480").dropWhile { it!=current }.drop(1).firstOrNull { it in available && it !in tried }
     /** Only verified official controls, each at most once per playback attempt. */
     fun alternatePlayer(available:List<String>, tried:Set<String>):String? =
         listOf("Player 1", "Player 2").firstOrNull { it in available && it !in tried }

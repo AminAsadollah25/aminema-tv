@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import com.amin.tvos.ui.components.RailNavigationControls
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.SurfaceElevated
 import com.amin.tvos.ui.theme.TextSecondary
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Native, TV-first Live rail. The cards are native; playback still uses only the
@@ -115,7 +115,7 @@ private fun LiveChannelCard(
         modifier = Modifier
             .width(214.dp)
             .height(142.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = AminShapes.Card,
         onClick = onClick
     ) { focused ->
         val focusTint by animateColorAsState(
@@ -149,7 +149,7 @@ private fun LiveChannelCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(9.dp)
-                    .clip(RoundedCornerShape(50))
+                    .clip(AminShapes.Tag)
                     .background(Color.Black.copy(alpha = 0.72f))
                     .padding(horizontal = 7.dp, vertical = 4.dp)
             ) {

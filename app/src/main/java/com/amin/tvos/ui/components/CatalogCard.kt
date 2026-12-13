@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -46,6 +45,7 @@ import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.ui.theme.SurfaceElevated
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Builds the poster request for a card.
@@ -62,24 +62,37 @@ fun authenticatedPosterModel(
     heightPx: Int? = null
 ): Any? {
     val context = LocalContext.current
+    fun build(): Any = if (!posterUrl.startsWith("http")) posterUrl else {
+        posterRequest(context, posterUrl, pageUrl)
+            .apply {
+                if (widthPx != null && heightPx != null) {
+                    size(widthPx, heightPx)
+                    memoryCacheKey(posterKey(posterUrl, widthPx, heightPx))
+                }
+            }
+            .build()
+    }
+    // Artwork on a public CDN never carries the session, so its request needs no cookie lookup
+    // and can be ready in the first frame. Same-host artwork keeps the off-main cookie path.
+    val publicModel = remember(posterUrl, pageUrl, widthPx, heightPx) {
+        if (needsPageSession(posterUrl, pageUrl)) null else build()
+    }
+    if (publicModel != null) return publicModel
     val request by produceState<Pair<List<Any?>, Any?>?>(
         initialValue = null, posterUrl, pageUrl, widthPx, heightPx
     ) {
-        value = listOf(posterUrl,pageUrl,widthPx,heightPx) to withContext(Dispatchers.IO) {
-            if (!posterUrl.startsWith("http")) posterUrl else {
-                posterRequest(context, posterUrl, pageUrl)
-                    .apply {
-                        if (widthPx != null && heightPx != null) {
-                            size(widthPx, heightPx)
-                            memoryCacheKey(posterKey(posterUrl, widthPx, heightPx))
-                        }
-                    }
-                    .build()
-            }
-        }
+        value = listOf(posterUrl,pageUrl,widthPx,heightPx) to withContext(Dispatchers.IO) { build() }
     }
     // Never send an unauthenticated first request or briefly show the previous title's art.
     return request?.takeIf { it.first == listOf(posterUrl,pageUrl,widthPx,heightPx) }?.second
+}
+
+/** True only when [posterRequest] would read the cookie store for this image. */
+private fun needsPageSession(posterUrl: String, pageUrl: String): Boolean {
+    if (!posterUrl.startsWith("http")) return false
+    val posterHost = runCatching { Uri.parse(posterUrl).host }.getOrNull()
+    val pageHost = runCatching { Uri.parse(pageUrl).host }.getOrNull()
+    return !posterHost.isNullOrBlank() && posterHost.equals(pageHost, true)
 }
 
 private fun posterKey(url: String, width: Int, height: Int) = "$url@${width}x$height"
@@ -218,7 +231,7 @@ fun CatalogCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(AminShapes.Small)
                         .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
@@ -301,7 +314,7 @@ fun LanguageBadge(
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(AminShapes.Tag)
             .background(color.copy(alpha = 0.94f))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     )

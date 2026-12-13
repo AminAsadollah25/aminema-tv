@@ -46,4 +46,23 @@ class ContentMetadataPolicyTest {
             )
         )
     }
+
+    @Test
+    fun foreignNamesakeOfAnIranianTitleIsDropped() {
+        val pool = "https://app.parsiflix.com/medias/movies/397"
+        assertTrue(ContentMetadataPolicy.isForeignNamesake(pool, "فرانسه، بریتانیا"))
+        assertTrue(ContentMetadataPolicy.isForeignNamesake("https://farsiland.com/movies/taxi", "ایالات متحده آمریکا"))
+        assertFalse(ContentMetadataPolicy.isForeignNamesake(pool, "ایران، فرانسه"))
+        assertFalse(ContentMetadataPolicy.isForeignNamesake(pool, "Iran"))
+        assertFalse(ContentMetadataPolicy.isForeignNamesake(pool, ""))
+        assertFalse(ContentMetadataPolicy.isForeignNamesake("https://www.filmrooz.example/movie/1", "فرانسه"))
+    }
+
+    @Test
+    fun iranianWorkNeedsAStatementNotAGuess() {
+        assertTrue(ContentMetadataPolicy.isIranianWork(listOf("Q794"), emptyList()))
+        assertTrue(ContentMetadataPolicy.isIranianWork(emptyList(), listOf("Q9168")))
+        assertFalse(ContentMetadataPolicy.isIranianWork(listOf("Q142", "Q145"), listOf("Q9168")))
+        assertFalse(ContentMetadataPolicy.isIranianWork(emptyList(), emptyList()))
+    }
 }

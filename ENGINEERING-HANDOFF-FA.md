@@ -1,5 +1,16 @@
 # سند فنی مداوم Aminema
 
+## 0.28.0/code77 — کارایی و طراحی
+
+- **بیلد:** `debug` حالا `isDebuggable=false` است (با R8)؛ شناسه، امضا و نام `*-debug.apk` ثابت ماند تا به‌روزرسانی درون‌برنامه‌ای کار کند. برای لاگ، `run-as` و DevTools از `assembleQa` استفاده کنید؛ `qa` هرگز منتشر نشود و سرعت روی آن سنجیده نشود.
+- **کارت‌ها:** `FocusableCard` مقیاس، سایه و رنگ را فقط در فاز رسم می‌خواند. `flat=true` برای دکمهٔ داخل یک نوار است. گوشه‌ها از `AminShapes`.
+- **آرشیو:** `CatalogItemCleaner` (بررسی سریع «از قبل تمیز»)، `writeTextAtomically`، JSON فشرده، regexهای یک‌بار ساخته. در `HomeRailPreview`، `binding.resolve` را remember نکنید؛ متادیتا دیرتر می‌رسد.
+- **صفحهٔ عنوان:** `SpotlightScreen` یک صفحه است؛ بخش‌های پایینی حذف و `HeroCredits` جایگزین شد. زمان‌بندی تریلر تغییری نکرد.
+- **`HomeTopBar`** جای `SmartGreetingHeader` و نوار قبلی است. جمله‌های خوش‌آمد نمایش داده نمی‌شوند؛ فقط `action` آن‌ها.
+- **FarsiLand:** FarsiPlex سه پلیر دارد که تصادفی باز می‌شوند: Player 1 (JW در iframe هم‌مبدأ `/jwplayer/`)، Player 2 (Plyr) و Player 3 (Video.js). برنامه فقط Player 2 را هدایت می‌کند؛ حالت `other-player` یک‌بار دکمهٔ رسمی آن را می‌زند. اگر `readyState==1` و بافر ≥ ۱ ثانیه باشد ولی ۱۰ ثانیه فریمی نیاید، `lowerStartupQuality` کیفیت رسمی پایین‌تر را برمی‌گزیند و تا بسته شدن برنامه به خاطر می‌سپارد. کوکی، UA، Referer و قواعد دامنه دست نخورد.
+- **متادیتا:** برای parsiflix/farsiland تطبیق ویکی‌داده فقط با کشور ایران (Q794) یا، نبود کشور، زبان فارسی (Q9168) پذیرفته می‌شود. رکوردهای ذخیره‌شدهٔ خارجی هنگام بارگذاری کنار گذاشته می‌شوند (`isForeignNamesake`).
+- **آرشیو ژانر مای‌موویز:** استخراج از `li[data-feed-row]` و صفحهٔ بعد از `#moreBtn`/`#mPager`؛ چیدمان قدیمی به‌عنوان fallback ماند.
+
 ## 0.27.2/code76 — پایداری پخش زنده
 
 - `BrowserActivity`: پس از probe اول (۴٫۲ ثانیه) دو probe دیگر هر ۴ ثانیه (`LIVE_SLOW_START_PASSES`)، سپس `openBackupLiveRoute()` یک‌بار و بعد «تلاش دوباره». `armVideo` در اسکریپت coordinator روی `error` (capture، تا خطای `<source>` هم گرفته شود) و `ended` تا ۴ بار `load()+play()` می‌کند؛ شمارنده پس از ۲۰ ثانیه پخش صفر می‌شود. دلیل: HLS بومی اندروید (هم در WebView) با شکست یک segment برای همیشه متوقف می‌شود.

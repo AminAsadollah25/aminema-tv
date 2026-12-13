@@ -30,16 +30,22 @@ data class PersonRef(
  * `/post/series/` (FilmRooz) are the same path segments the adapters already match on.
  */
 fun catalogKindFromUrl(url: String): CatalogKind? = when {
-    Regex("""https://(?:www\.)?farsiland\.com/movies/[^/?#]+""").containsMatchIn(url) -> CatalogKind.MOVIE
-    Regex("""https://(?:www\.)?farsiland\.com/(?:tvshows|episodes)/[^/?#]+""").containsMatchIn(url) -> CatalogKind.SERIES
-    Regex("""/medias/movies/""").containsMatchIn(url) -> CatalogKind.MOVIE
-    Regex("""/medias/series/""").containsMatchIn(url) -> CatalogKind.SERIES
-    Regex("""/post/film/""").containsMatchIn(url) -> CatalogKind.MOVIE
-    Regex("""/post/series/""").containsMatchIn(url) -> CatalogKind.SERIES
-    Regex("""/fa/movies/[^/?#]+""").containsMatchIn(url) -> CatalogKind.MOVIE
-    Regex("""/fa/shows/[^/?#]+""").containsMatchIn(url) -> CatalogKind.SERIES
+    FARSILAND_MOVIE.containsMatchIn(url) -> CatalogKind.MOVIE
+    FARSILAND_SERIES.containsMatchIn(url) -> CatalogKind.SERIES
+    "/medias/movies/" in url -> CatalogKind.MOVIE
+    "/medias/series/" in url -> CatalogKind.SERIES
+    "/post/film/" in url -> CatalogKind.MOVIE
+    "/post/series/" in url -> CatalogKind.SERIES
+    LOCALIZED_MOVIE.containsMatchIn(url) -> CatalogKind.MOVIE
+    LOCALIZED_SERIES.containsMatchIn(url) -> CatalogKind.SERIES
     else -> null
 }
+
+// Built once: this runs for every archive row on every start.
+private val FARSILAND_MOVIE = Regex("""https://(?:www\.)?farsiland\.com/movies/[^/?#]+""")
+private val FARSILAND_SERIES = Regex("""https://(?:www\.)?farsiland\.com/(?:tvshows|episodes)/[^/?#]+""")
+private val LOCALIZED_MOVIE = Regex("""/fa/movies/[^/?#]+""")
+private val LOCALIZED_SERIES = Regex("""/fa/shows/[^/?#]+""")
 
 /** The `همه | فیلم | سریال` selector above each latest row. */
 @Serializable

@@ -64,7 +64,8 @@ class PublicTitleMetadataEnricher {
                 title = cleanTitle,
                 kind = item.kind,
                 expectedYear = expectedYear,
-                expectedImdb = expectedImdb
+                expectedImdb = expectedImdb,
+                iranianOnly = ContentMetadataPolicy.isIranianService(item.serviceId)
             )
         } ?: return@withContext iranianMetadata
 
@@ -131,7 +132,8 @@ class PublicTitleMetadataEnricher {
         title: String,
         kind: CatalogKind,
         expectedYear: Int?,
-        expectedImdb: String
+        expectedImdb: String,
+        iranianOnly: Boolean
     ): WikiMatch? {
         val hint = when {
             language == "fa" && kind == CatalogKind.SERIES -> " مجموعه تلویزیونی"
@@ -185,6 +187,9 @@ class PublicTitleMetadataEnricher {
             val imdbIds = claimStrings(claims, "P345")
             if (expectedImdb.isNotBlank() && expectedImdb !in imdbIds) continue
             if (expectedImdb.isBlank() && !kindMatches(kind, claims)) continue
+            // The upload year of these services says nothing, so the country has to.
+            if (iranianOnly && !ContentMetadataPolicy.isIranianWork(
+                    entityIds(claims, "P495"), entityIds(claims, "P364"))) continue
 
             val years = claimTimeYears(claims, "P577")
             if (

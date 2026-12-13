@@ -122,8 +122,16 @@ object FarsiLandScripts {
             var play=document.querySelector('.jw-icon-playback,.plyr__control[data-plyr="play"],button[aria-label="Play"]');
             if(!userPaused && !window.__aminEverPlayed && v.paused && visible(play) && !window.__aminPlayClicked){window.__aminPlayClicked=true;play.click();}
             if(/This video file cannot be played|Error Code:/i.test(text))return JSON.stringify({state:'player-error'});
-            return JSON.stringify({state:'buffering',ready:v.readyState,paused:v.paused,time:Math.floor(v.currentTime),playError:window.__aminPlayError||''});
+            return JSON.stringify({state:'buffering',ready:v.readyState,paused:v.paused,time:Math.floor(v.currentTime),playError:window.__aminPlayError||'',
+              buffered:v.buffered.length?v.buffered.end(v.buffered.length-1)-v.currentTime:0,
+              quality:(function(b){return b?b.value:'';})(document.querySelector('.plyr button[data-plyr="quality"][aria-checked="true"]')),
+              qualities:Array.from(document.querySelectorAll('.plyr button[data-plyr="quality"]')).map(function(b){return b.value;}).filter(function(x){return /^(480|720|1080)$/.test(x);})});
           }
+          // Player 1 (an embedded frame) and Player 3 (Video.js) have no element this app can
+          // drive. Say so at once, so the site's own "Player 2" button is used without a wait.
+          if(/^(www\.)?farsiplex\.com$/.test(location.hostname) && /^\/play-[a-z-]+\/?$/.test(location.pathname) &&
+             (document.querySelector('.video-js') || document.querySelector('iframe[src*="/jwplayer"]')) && $alternatePlayerNodes.length)
+            return JSON.stringify({state:'other-player'});
           if(/This video file cannot be played|Error Code:/i.test(text))return JSON.stringify({state:'player-error'});
           // Current JW creates its video element only after the visible Play control.
           // Scope to the main player; never click page-wide ads, links or access prompts.

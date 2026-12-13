@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import com.amin.tvos.data.model.CatalogItem
 import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.SurfaceElevated
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * A wide card built around the provider's own banner artwork.
@@ -62,7 +62,7 @@ fun FeaturedBannerCard(
     )
     FocusableCard(
         modifier = modifier.width(344.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = AminShapes.Card,
         focusedScale = 1.045f,
         onClick = onClick,
         onInteractionFocusChanged = onFocused
@@ -71,7 +71,7 @@ fun FeaturedBannerCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(AminShapes.Card)
                 .background(SurfaceElevated)
         ) {
             AsyncImage(
@@ -85,7 +85,7 @@ fun FeaturedBannerCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(13.dp)
-                    .clip(RoundedCornerShape(50))
+                    .clip(AminShapes.Tag)
                     .background(Color.Black.copy(alpha = 0.58f))
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {

@@ -26,7 +26,8 @@ import com.amin.tvos.diagnostics.StartupDiagnostics
  */
 class CatalogRepository(private val context: Context) {
 
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    // Compact on purpose: indentation was a third of a file that every cold start reads.
+    private val json = Json { ignoreUnknownKeys = true }
     private val file: File get() = File(context.filesDir, "catalog.json")
     private val metadataFile: File get() = File(context.filesDir, "title_metadata.json")
     private val homeFile: File get() = File(context.filesDir, "home_catalog_snapshot.json")
@@ -75,7 +76,7 @@ class CatalogRepository(private val context: Context) {
         StartupDiagnostics.mark("catalog.normalize.end")
         if (normalized != loaded) {
             val saved = runCatching {
-                file.writeText(json.encodeToString(normalized))
+                file.writeTextAtomically(json.encodeToString(normalized))
             }.isSuccess
             loadedSourceFingerprint = if (saved) sourceFingerprint() else readFingerprint
         } else {
@@ -99,7 +100,7 @@ class CatalogRepository(private val context: Context) {
             json.decodeFromString<List<TitleMetadata>>(metadataFile.readText())
         }.getOrDefault(emptyList())
             .map(::normalize)
-            .filter { it.contentUrl.isNotBlank() }
+            .filter { it.contentUrl.isNotBlank() && !ContentMetadataPolicy.isForeignNamesake(it.contentUrl, it.country) }
             .sortedByDescending { it.fetchedAt }
             .take(MAX_TITLE_METADATA)
             .associateBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
@@ -124,7 +125,7 @@ class CatalogRepository(private val context: Context) {
             .take(MAX_TITLE_METADATA)
             .associateBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
         runCatching {
-            metadataFile.writeText(json.encodeToString(merged.values.toList()))
+            metadataFile.writeTextAtomically(json.encodeToString(merged.values.toList()))
         }
         _titleMetadata.value = merged
     }
@@ -242,11 +243,13 @@ class CatalogRepository(private val context: Context) {
         val existing = section(serviceId)
         val updated = existing?.copy(error = message)
             ?: CatalogSection(serviceId = serviceId, error = message)
+        // A source that stays offline reports the same error again; nothing to rewrite.
+        if (updated == existing) return@withStorageLock
         persist(_sections.value.filterNot { it.serviceId == serviceId } + updated)
     }
 
     private fun persist(list: List<CatalogSection>) {
-        val sourceSaved = runCatching { file.writeText(json.encodeToString(list)) }.isSuccess
+        val sourceSaved = runCatching { file.writeTextAtomically(json.encodeToString(list)) }.isSuccess
         val homeProjection = compactHomeSections(list)
         _sections.value = list
         _homeSections.value = homeProjection
@@ -262,7 +265,7 @@ class CatalogRepository(private val context: Context) {
         // Best-effort derived cache. A missing/interrupted file simply falls back to the
         // original full cache; source timestamp/length reject stale projections.
         runCatching {
-            homeFile.writeText(json.encodeToString(HomeCatalogSnapshot(
+            homeFile.writeTextAtomically(json.encodeToString(HomeCatalogSnapshot(
                 sourceLength = file.length(),
                 sourceModified = file.lastModified(),
                 sections = homeProjection
@@ -299,38 +302,7 @@ class CatalogRepository(private val context: Context) {
         ))
     }
 
-    private fun normalize(item: CatalogItem): CatalogItem =
-        item.copy(
-            imdbId = item.imdbId.trim()
-                .takeIf { IMDB_ID.matches(it) }
-                .orEmpty(),
-            maxQualityHeight = item.maxQualityHeight.coerceIn(0, 4_320),
-            qualityLabel = cleanText(item.qualityLabel, 32),
-            country = cleanText(item.country, 60),
-            language = cleanText(item.language, 60),
-            genres = item.genres
-                .map {
-                    it.replace(WHITESPACE, " ")
-                        .trim()
-                        .replace(
-                            GENRE_PREFIX,
-                            ""
-                        )
-                }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .take(4),
-            directors = item.directors
-                .map { it.copy(name = it.name.replace(WHITESPACE, " ").trim()) }
-                .filter { it.name.isNotBlank() }
-                .distinctBy { it.name.lowercase() }
-                .take(3),
-            cast = item.cast
-                .map { it.copy(name = it.name.replace(WHITESPACE, " ").trim()) }
-                .filter { it.name.isNotBlank() }
-                .distinctBy { it.name.lowercase() }
-                .take(6)
-        )
+    private fun normalize(item: CatalogItem): CatalogItem = CatalogItemCleaner.clean(item)
 
     private fun normalize(metadata: TitleMetadata): TitleMetadata =
         metadata.copy(
@@ -379,16 +351,14 @@ class CatalogRepository(private val context: Context) {
             .take(limit)
 
     private fun cleanText(value: String, limit: Int): String =
-        value.replace(WHITESPACE, " ").trim().take(limit)
+        CatalogItemCleaner.cleanText(value, limit)
 
     /** Serializes read/modify/write cycles so concurrent provider jobs cannot lose a section. */
     private suspend fun <T> withStorageLock(block: () -> T): T =
         withContext(Dispatchers.IO) { storageMutex.withLock { block() } }
 
     private companion object {
-        val WHITESPACE = Regex("""\s+""")
         val IMDB_ID = Regex("""tt\d{5,12}""")
-        val GENRE_PREFIX = Regex("""^(?:ژانر|Genre)\s*:\s*""", RegexOption.IGNORE_CASE)
         val NON_YEAR_DIGIT = Regex("""[^0-9۰-۹]""")
         val NON_RATING_DIGIT = Regex("""[^0-9۰-۹.٫]""")
         const val MAX_TITLE_METADATA = 150

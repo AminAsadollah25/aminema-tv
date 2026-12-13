@@ -44,6 +44,7 @@ import com.amin.tvos.ui.home.UpdateBanner
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.TextSecondary
 import com.amin.tvos.update.UpdateState
+import com.amin.tvos.ui.theme.AminShapes
 
 @Composable
 fun SettingsScreen(
@@ -303,13 +304,13 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shape = AminShapes.Control, onClick = {
                     viewModel.addService(name, url)
                     showAddDialog = false
                 }) { Text("افزودن", color = CinemaRed) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("انصراف") }
+                TextButton(shape = AminShapes.Control, onClick = { showAddDialog = false }) { Text("انصراف") }
             }
         )
     }
@@ -320,13 +321,13 @@ fun SettingsScreen(
             title = { Text("حذف ${service.name}؟") },
             text = { Text("این سرویس از فهرست Aminema حذف می‌شود.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shape = AminShapes.Control, onClick = {
                     viewModel.removeService(service.id)
                     servicePendingRemoval = null
                 }) { Text("حذف", color = CinemaRed) }
             },
             dismissButton = {
-                TextButton(onClick = { servicePendingRemoval = null }) { Text("انصراف") }
+                TextButton(shape = AminShapes.Control, onClick = { servicePendingRemoval = null }) { Text("انصراف") }
             }
         )
     }
@@ -336,13 +337,13 @@ fun SettingsScreen(
             title = { Text("خروج از همه سرویس‌ها؟") },
             text = { Text("کوکی‌ها و نشست‌های ورود پاک می‌شوند و باید دوباره وارد شوید.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shape = AminShapes.Control, onClick = {
                     confirmLogout = false
                     viewModel.clearCookies { toast("از همه سرویس‌ها خارج شدید") }
                 }) { Text("خروج", color = CinemaRed) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) { Text("انصراف") }
+                TextButton(shape = AminShapes.Control, onClick = { confirmLogout = false }) { Text("انصراف") }
             }
         )
     }
@@ -352,14 +353,14 @@ fun SettingsScreen(
             title = { Text("تاریخچه پاک شود؟") },
             text = { Text("موارد اخیراً بازشده و ادامه تماشا پاک می‌شوند؛ علاقه‌مندی‌ها باقی می‌مانند.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shape = AminShapes.Control, onClick = {
                     confirmClearHistory = false
                     viewModel.clearHistory()
                     toast("تاریخچه پاک شد")
                 }) { Text("پاک‌کردن", color = CinemaRed) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) { Text("انصراف") }
+                TextButton(shape = AminShapes.Control, onClick = { confirmClearHistory = false }) { Text("انصراف") }
             }
         )
     }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.TextSecondary
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Apple-TV-like metadata glance shown after a short mouse-hover / DPAD-focus dwell.
@@ -65,7 +65,7 @@ fun CinematicHoverPreview(
             tonalElevation = 16.dp,
             shadowElevation = 22.dp,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-            shape = RoundedCornerShape(22.dp),
+            shape = AminShapes.Panel,
             modifier = Modifier.width(570.dp).height(250.dp)
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -140,7 +140,7 @@ fun CinematicHoverPreview(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
+                                        .clip(AminShapes.Tag)
                                         .background(Color.White.copy(alpha = 0.12f))
                                         .padding(horizontal = 9.dp, vertical = 4.dp)
                                 )

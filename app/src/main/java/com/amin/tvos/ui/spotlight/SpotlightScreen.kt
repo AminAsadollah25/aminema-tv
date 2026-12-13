@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,8 +48,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +82,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,16 +96,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.amin.tvos.data.ContentMetadataPolicy
-import com.amin.tvos.data.model.AwardEvent
 import com.amin.tvos.data.model.CatalogKind
-import com.amin.tvos.data.model.PersonRef
 import com.amin.tvos.data.model.SourceVariant
 import com.amin.tvos.data.model.SpotlightAction
 import com.amin.tvos.data.model.SpotlightItem
@@ -128,6 +127,7 @@ import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.amin.tvos.ui.theme.AminShapes
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -175,7 +175,11 @@ fun SpotlightScreen(
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val trailerVisible = !isScrolled && lifecycle == Lifecycle.State.RESUMED
+    // The trailer is the page's fixed background: scrolling moves the information over it and
+    // never stops it. Only leaving the screen does.
+    val trailerVisible = lifecycle == Lifecycle.State.RESUMED
+    // Opened straight on the episode list: wait for the first visit to the hero.
+    val mayStartTrailer = !launchEpisodes || !isScrolled
     // Trailers only exist on FilmRooz, but playback may be on another verified source (e.g.
     // MyMoviz for its downloads). Look the trailer up on the FilmRooz page of the same title and
     // key trailer state to the title, not to the playback page, so switching source neither
@@ -205,10 +209,13 @@ fun SpotlightScreen(
     // While a trailer plays undisturbed, secondary text steps aside so the video reads as the
     // hero; any key press or pointer movement brings it straight back.
     var interactionTick by remember { mutableIntStateOf(0) }
+    var userMoved by remember(trailerKey) { mutableStateOf(false) }
+    var heroSettled by remember(trailerKey) { mutableStateOf(false) }
     var immersive by remember(trailerKey) { mutableStateOf(false) }
-    LaunchedEffect(trailerReady, interactionTick) {
+    LaunchedEffect(trailerReady, interactionTick, isScrolled) {
         immersive = false
-        if (trailerReady) {
+        // Below the hero there is text to read, so the dimming stays.
+        if (trailerReady && !isScrolled) {
             delay(6_000)
             immersive = true
         }
@@ -224,9 +231,9 @@ fun SpotlightScreen(
             fetchedTrailer = FilmRoozTrailerLookup.find(trailerSourcePage, trailerServiceUrl)
         }
     }
-    LaunchedEffect(trailerVisible, trailerUrl, autoTrailer) {
+    LaunchedEffect(trailerVisible, trailerUrl, autoTrailer, mayStartTrailer) {
         if (!trailerVisible) stopTrailer()
-        else if (trailerUrl.isNotBlank() && autoTrailer && motionEnabled) {
+        else if (!trailerMounted && mayStartTrailer && trailerUrl.isNotBlank() && autoTrailer && motionEnabled) {
             delay(700)
             trailerMounted = true
         }
@@ -236,6 +243,8 @@ fun SpotlightScreen(
     // source button (a second press then picks the next source instead of starting playback).
     LaunchedEffect(trailerKey, primaryActionReady, metadataLoading) {
         if (isSeries) return@LaunchedEffect
+        // Late metadata must not pull the page away from someone who is already moving on it.
+        if (heroSettled && userMoved) return@LaunchedEffect
         delay(150L)
         contentVisibleState.targetState = true
         if (!primaryActionReady || metadataLoading) return@LaunchedEffect
@@ -247,6 +256,7 @@ fun SpotlightScreen(
         runCatching { primaryFocus.requestFocus() }
         delay(50L)
         listState.scrollToItem(0, 0)
+        heroSettled = true
     }
     LaunchedEffect(isSeries, primaryActionReady) {
         // Don't request focus again on a metadata update or steal it from the navigator.
@@ -275,12 +285,18 @@ fun SpotlightScreen(
             Modifier
                 .fillMaxSize()
                 .background(Ink)
-                .onPreviewKeyEvent { interactionTick++; false }
+                .onPreviewKeyEvent {
+                    interactionTick++
+                    if (it.type == KeyEventType.KeyDown && (it.key == Key.DirectionDown || it.key == Key.DirectionUp ||
+                            it.key == Key.DirectionLeft || it.key == Key.DirectionRight)) userMoved = true
+                    false
+                }
                 .pointerInput(Unit) {
                     // Any pointer event (mouse move, click, touch) counts as interaction.
                     awaitEachGesture {
-                        awaitPointerEvent(PointerEventPass.Initial)
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
                         interactionTick++
+                        if (event.type == PointerEventType.Scroll || event.type == PointerEventType.Press) userMoved = true
                     }
                 }
         ) {
@@ -288,14 +304,7 @@ fun SpotlightScreen(
             if (heroArtUrl.isNotBlank()) {
                 // Keep the spotlight artwork alive while scrolling, but avoid a per-frame
                 // RenderEffect blur/scale animation on low-power TV boxes. The fixed 1.02x
-                // crop preserves cinematic depth; the scrim still increases when details move
-                // under the fold so text remains readable.
-                val alphaOverlay by animateFloatAsState(
-                    if (isScrolled) 0.85f else 0.0f,
-                    animationSpec = tween(180),
-                    label = "spotlightScrim"
-                )
-
+                // crop preserves cinematic depth.
                 Box(modifier = Modifier.fillMaxSize()) {
                     AsyncImage(
                         model = backdropModel,
@@ -311,13 +320,11 @@ fun SpotlightScreen(
                     if (posterOnlyArt) {
                         Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.45f)))
                     }
-                    // Darken overlay when scrolled
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = alphaOverlay)))
                 }
             }
             // Full-screen trailer layer: sits exactly where the backdrop is, under the same
             // gradients, so the title, metadata and actions keep their contrast. It never takes
-            // focus and is released on scroll, Back or leaving the screen.
+            // focus, keeps playing while the page scrolls, and is released on leaving the screen.
             if (trailerVisible && trailerMounted && trailerUrl.isNotBlank()) {
                 InlineFilmRoozTrailer(
                     url = trailerUrl,
@@ -329,6 +336,18 @@ fun SpotlightScreen(
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha }
                 )
             }
+            // Artwork or trailer darkens in step with the scroll, so the sections that rise over
+            // it stay readable. Read while drawing only: scrolling recomposes nothing here.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = if (listState.firstVisibleItemIndex > 0) 1f
+                            else (listState.firstVisibleItemScrollOffset / (size.height * 0.5f)).coerceIn(0f, 1f)
+                        alpha = progress * (0.85f - 0.5f * trailerAlpha)
+                    }
+                    .background(Color.Black)
+            )
             // Gradients
             Box(
                 Modifier
@@ -414,9 +433,11 @@ fun SpotlightScreen(
                 }
             }
 
-            // Scrollable Content
+            // One full-screen page. Only the separate episode list, where it is used, adds a
+            // second one to scroll to.
             LazyColumn(
                 state = listState,
+                userScrollEnabled = isSeries && showEpisodeNavigator && !heroEpisodes,
                 modifier = Modifier.fillMaxSize()
             ) {
                 // ITEM 0: HERO SECTION (Takes full height)
@@ -434,7 +455,7 @@ fun SpotlightScreen(
                         ) {
                             FocusableCard(
                                 modifier = Modifier.size(54.dp),
-                                shape = RoundedCornerShape(50),
+                                shape = AminShapes.Control,
                                 focusedScale = 1.08f,
                                 onClick = onBack
                             ) {
@@ -521,7 +542,7 @@ fun SpotlightScreen(
                                                         modifier = Modifier
                                                             .fillMaxWidth(0.45f)
                                                             .height(5.dp)
-                                                            .clip(RoundedCornerShape(50))
+                                                            .clip(AminShapes.Bar)
                                                     )
                                                     Spacer(Modifier.height(7.dp))
                                                 }
@@ -560,6 +581,8 @@ fun SpotlightScreen(
                                                     )
                                                 }
                                             }
+                                            // Same width as the synopsis: clear of the poster.
+                                            HeroCredits(item, Modifier.padding(top = 16.dp).fillMaxWidth(0.64f))
                                         }
                                     }
                                     Spacer(Modifier.height(22.dp))
@@ -673,42 +696,6 @@ fun SpotlightScreen(
                         }
                     }
                 }
-
-                // ITEM 2: Cast & Crew Avatars
-                // Genre details live below the Hero so synopsis and primary action fit.
-                if(item.genres.isNotEmpty()) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(horizontal=72.dp,vertical=20.dp)
-                            .background(Ink.copy(alpha=0.92f),RoundedCornerShape(24.dp)).padding(24.dp)) {
-                            Text("ژانرها",color=TextPrimary,style=MaterialTheme.typography.titleLarge)
-                            Spacer(Modifier.height(12.dp))
-                            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),
-                                verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                item.genres.map { it.toPersianMetadataLabel() }.filter { it.isNotBlank() }
-                                    .distinct().forEach { genre ->
-                                        Text(genre,color=TextPrimary,style=MaterialTheme.typography.bodyLarge)
-                                    }
-                            }
-                        }
-                    }
-                }
-                if (item.cast.isNotEmpty() || item.directors.isNotEmpty()) {
-                    item {
-                        CastAndCrewSection(item)
-                    }
-                }
-                
-                // ITEM 3: Awards Section
-                if (item.awards.isNotEmpty()) {
-                    item {
-                        AwardsSection(item)
-                    }
-                }
-                
-                // ITEM 4: Extra padding at bottom
-                item {
-                    Spacer(Modifier.height(120.dp))
-                }
             }
         }
     }
@@ -727,178 +714,61 @@ private object SeriesFocusScroll : BringIntoViewSpec {
         }
 }
 
+/**
+ * Director and lead cast as one quiet strip: overlapping portraits, then two short lines. It
+ * replaces the old sections under the fold, so the whole page fits one screen without scrolling.
+ */
 @Composable
-private fun CastAndCrewSection(item: SpotlightItem) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 72.dp, vertical = 32.dp)
-            .background(Ink.copy(alpha = 0.92f),RoundedCornerShape(24.dp))
-            .padding(24.dp)
+private fun HeroCredits(item: SpotlightItem, modifier: Modifier = Modifier) {
+    val directors = item.directors.map { it.name }.filter { it.isNotBlank() }.distinct().take(2)
+    val cast = item.cast.map { it.name }.filter { it.isNotBlank() && it !in directors }.distinct().take(3)
+    if (directors.isEmpty() && cast.isEmpty()) return
+    val portraits = (item.directors.take(1) + item.cast).filter { it.imageUrl.isNotBlank() }
+        .distinctBy { it.name }.take(4)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            "بازیگران و عوامل",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 20.dp)
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val allPeople = mutableListOf<Pair<PersonRef, String>>()
-            item.directors.forEach { allPeople.add(it to "کارگردان") }
-            item.cast.forEach { allPeople.add(it to "بازیگر") }
-            
-            items(allPeople.distinctBy { it.first.name },key = { it.first.name }) { (person, role) ->
-                PersonAvatar(person = person, role = role, contentUrl = item.contentUrl)
+        if (portraits.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
+            portraits.forEachIndexed { index, person ->
+                Box(
+                    Modifier
+                        .zIndex((portraits.size - index).toFloat())
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2A2C38))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(person.name.trim().take(1), color = TextPrimary, fontSize = 16.sp)
+                    AsyncImage(
+                        model = authenticatedPosterModel(person.imageUrl, item.contentUrl, 96, 96),
+                        contentDescription = person.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().padding(1.5.dp).clip(CircleShape)
+                    )
+                }
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (directors.isNotEmpty()) HeroCreditLine("کارگردان", directors)
+            if (cast.isNotEmpty()) HeroCreditLine("بازیگران", cast)
         }
     }
 }
 
 @Composable
-private fun AwardsSection(item: SpotlightItem) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 72.dp, end = 72.dp, top = 16.dp, bottom = 32.dp)
-    ) {
+private fun HeroCreditLine(role: String, names: List<String>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(role, color = TextSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
         Text(
-            "جوایز و افتخارات",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 20.dp)
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(item.awards) { award ->
-                AwardCard(award)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AwardCard(awardEvent: AwardEvent) {
-    var isFocused by remember { mutableStateOf(false) }
-    
-    Column(
-        modifier = Modifier
-            .width(260.dp)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (isFocused) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = null,
-                tint = Color(0xFFFFD700),
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = awardEvent.event,
-                color = TextPrimary,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        awardEvent.awards.take(3).forEach { detail ->
-            Text(
-                text = "• $detail",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 4.dp, start = 4.dp)
-            )
-        }
-        if (awardEvent.awards.size > 3) {
-            Text(
-                text = "و ${awardEvent.awards.size - 3} مورد دیگر...",
-                color = TextSecondary.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun PersonAvatar(person: PersonRef, role: String, contentUrl: String) {
-    val imageModel = if (person.imageUrl.isNotBlank())
-        authenticatedPosterModel(person.imageUrl, contentUrl, 192, 192) else null
-    var isFocused by remember { mutableStateOf(false) }
-    
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(120.dp)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(8.dp)) // Just for focus visual if needed, but we don't strictly need it focusable yet unless we want clickable actors
-    ) {
-        Box(
-            modifier = Modifier
-                .size(100.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.1f)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (imageModel != null) {
-                coil.compose.SubcomposeAsyncImage(
-                    model = imageModel,
-                    contentDescription = person.name,
-                    contentScale = ContentScale.Crop,
-                    loading = {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(person.name.trim().take(1), color = TextPrimary, fontSize = 40.sp)
-                        }
-                    },
-                    error = {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(person.name.trim().take(1), color = TextPrimary, fontSize = 40.sp)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                // Fallback Initials
-                val initial = person.name.trim().take(1)
-                Text(
-                    text = initial,
-                    color = TextPrimary,
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = person.name,
-            color = TextPrimary,
+            names.joinToString("، "),
+            color = TextPrimary.copy(alpha = 0.92f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = role,
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -906,12 +776,12 @@ private fun PersonAvatar(person: PersonRef, role: String, contentUrl: String) {
 @OptIn(ExperimentalLayoutApi::class)
 /**
  * One quiet line of facts, symbols first: IMDb mark + score, year, clock + runtime,
- * at most two genres, then dub / subtitle icons. Country and spoken language are left out.
+ * at most three genres, then dub / subtitle icons. Country and spoken language are left out.
  */
 @Composable
 private fun HeroMetaLine(item: SpotlightItem) {
     val year = displayReleaseYear(item)
-    val genres = item.genres.map { it.toPersianMetadataLabel() }.filter { it.isNotBlank() }.distinct().take(2)
+    val genres = item.genres.map { it.toPersianMetadataLabel() }.filter { it.isNotBlank() }.distinct().take(3)
     val metaColor = TextPrimary.copy(alpha = 0.78f)
     val metaStyle = MaterialTheme.typography.bodyMedium
     val separator = @Composable {
@@ -982,7 +852,7 @@ private fun HeroLanguageBadge(icon: androidx.compose.ui.graphics.vector.ImageVec
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(AminShapes.Tag)
             .background(color.copy(alpha = 0.85f))
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
@@ -1000,15 +870,15 @@ private fun SpotlightIconButton(
 ) {
     FocusableCard(
         modifier = Modifier.size(50.dp),
-        shape = RoundedCornerShape(50),
+        shape = AminShapes.Control,
         focusedScale = 1.08f,
         onClick = onClick
     ) { focused ->
         Box(
             Modifier
                 .fillMaxSize()
-                .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.18f)), RoundedCornerShape(50)),
+                .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f), AminShapes.Control)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.18f)), AminShapes.Control),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = description, tint = if (focused) Ink else Color.White, modifier = Modifier.size(24.dp))
@@ -1033,7 +903,7 @@ internal fun SpotlightButton(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val pill = RoundedCornerShape(50)
+    val pill = AminShapes.Control
     FocusableCard(
         modifier = modifier.height(50.dp),
         shape = pill,
@@ -1099,7 +969,7 @@ private fun SourceSelector(
         ContentMetadataPolicy.isSameTopLevelPage(item.contentUrl, it.item.contentUrl)
     }.coerceAtLeast(0)
     val source = sources[current]
-    val pill = RoundedCornerShape(50)
+    val pill = AminShapes.Control
     FocusableCard(
         modifier = Modifier.height(50.dp),
         shape = pill,

@@ -36,7 +36,10 @@ class TvErrorView(
         text = "▶  Retry"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#E50914"))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.parseColor("#E50914"))
+            cornerRadius = dp(8).toFloat()
+        }
         setPadding(dp(36), dp(14), dp(36), dp(14))
         isFocusable = true
         isFocusableInTouchMode = false

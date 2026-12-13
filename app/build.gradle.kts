@@ -15,8 +15,8 @@ android {
         applicationId = "com.amin.tvos"
         minSdk = 28          // Android 9+
         targetSdk = 35
-        versionCode = 76
-        versionName = "0.27.2"
+        versionCode = 77
+        versionName = "0.28.0"
     }
 
     androidResources {
@@ -28,6 +28,12 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // This is the APK people actually install. A debuggable package makes ART run
+            // unoptimised code, keeps R8 from optimising and drops Compose's baseline profile:
+            // about 2.5x slower cold start on the test emulator. Package id, signature and the
+            // "-debug.apk" asset name stay the same, so updates and sessions are unaffected.
+            // Use the "qa" build type when logs, run-as or WebView inspection are needed.
+            isDebuggable = false
             // The TV installs the debug-signed update channel today. Give that APK
             // the same code/resource shrinking as release while preserving its
             // package id and signing continuity for one-click updates.
@@ -37,6 +43,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        /** Same package and signature as the installed app, but inspectable. Never publish it. */
+        create("qa") {
+            initWith(getByName("debug"))
+            isDebuggable = true
+            matchingFallbacks += "debug"
         }
         release {
             isMinifyEnabled = true

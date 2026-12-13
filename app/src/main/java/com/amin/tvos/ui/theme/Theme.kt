@@ -103,6 +103,7 @@ fun AminTvTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = DarkColors,
         typography = TvTypography,
+        shapes = AminShapes.material,
         content = content
     )
 }

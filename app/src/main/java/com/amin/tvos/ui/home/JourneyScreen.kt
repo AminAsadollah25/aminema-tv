@@ -32,6 +32,7 @@ import com.amin.tvos.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.amin.tvos.ui.theme.AminShapes
 
 /** Native, cache-only destinations. No per-card browser or startup reference parsing. */
 @Composable
@@ -223,7 +224,7 @@ fun JourneyScreen(
     missingTitle?.let { title ->
         AlertDialog(onDismissRequest = { missingTitle = null }, title = { Text(title) },
             text = { Text("هنوز تطبیق قطعی عنوان، سال و نوع در آرشیو ذخیره‌شده پیدا نشده است. ممکن است در سایت موجود باشد؛ از جستجوی فعلی اپ استفاده کن. این کارت لینک حدسی پخش ندارد.") },
-            confirmButton = { TextButton(onClick = { missingTitle = null }) { Text("باشه") } })
+            confirmButton = { TextButton(shape = AminShapes.Control, onClick = { missingTitle = null }) { Text("باشه") } })
     }
 }
 

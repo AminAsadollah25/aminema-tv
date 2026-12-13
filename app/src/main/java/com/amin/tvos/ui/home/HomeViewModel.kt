@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import com.amin.tvos.diagnostics.StartupDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -229,7 +230,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         refresh()
-        checkForUpdate()
+        viewModelScope.launch {
+            // Home's own first reads and posters come first; the release check can wait.
+            delay(UPDATE_CHECK_DELAY_MS)
+            checkForUpdate()
+        }
         viewModelScope.launch {
             catalogRepo.sections.collect { sections ->
                 libraryRepo.repairMetadata(
@@ -335,6 +340,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val UPDATE_CHECK_DELAY_MS = 6_000L
         /** Internal adapter ids; Home only ever shows «ایرانی» and «خارجی». */
         const val IRANIAN_SERVICE_ID = "farsiland"
         const val INTERNATIONAL_SERVICE_ID = "filmrooz"

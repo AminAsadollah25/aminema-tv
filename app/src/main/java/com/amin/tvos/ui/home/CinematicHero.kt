@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -71,6 +69,7 @@ import com.amin.tvos.ui.metadata.displayReleaseYear
 import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import com.amin.tvos.ui.theme.CinemaRed
 import kotlinx.coroutines.delay
+import com.amin.tvos.ui.theme.AminShapes
 
 /** One content-first cinematic moment on Home. */
 data class HomeHeroSlide(
@@ -162,7 +161,7 @@ private fun HeroSlideContent(
     val light = HeroContrastPolicy.useDarkText(deep.red.toDouble(),deep.green.toDouble(),deep.blue.toDouble())
     val copyColor = if(light) Color.Black else Color.White
     val eyebrowColor = if(HeroContrastPolicy.isBrightArtwork(deep.red.toDouble(),deep.green.toDouble(),deep.blue.toDouble())) Color(0xFF9A1330) else copyColor
-    val shape = RoundedCornerShape(28.dp)
+    val shape = AminShapes.Panel
 
     var primaryFocused by remember(slide.id) { mutableStateOf(false) }
     var nextFocused by remember(slide.id) { mutableStateOf(false) }
@@ -236,7 +235,7 @@ private fun HeroSlideContent(
                     .padding(end = 34.dp)
                     .height(292.dp)
                     .width(195.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(AminShapes.Card)
             )
         }
 
@@ -283,11 +282,11 @@ private fun HeroSlideContent(
                     displayReleaseYear(item).takeIf { it.isNotBlank() }?.let { year ->
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(AminShapes.Small)
                                 .background(Color.Black.copy(alpha = 0.72f))
                                 .border(
                                     BorderStroke(0.7.dp, Color.White.copy(alpha = 0.30f)),
-                                    RoundedCornerShape(9.dp)
+                                    AminShapes.Small
                                 )
                                 .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
@@ -325,7 +324,7 @@ private fun HeroSlideContent(
                     val progress = (item.resumePosition.toFloat() / item.duration.toFloat())
                         .coerceIn(0.02f, 1f)
                     Box(
-                        Modifier.width(270.dp).height(4.dp).clip(CircleShape)
+                        Modifier.width(270.dp).height(4.dp).clip(AminShapes.Bar)
                             .background(Color.White.copy(alpha = 0.20f))
                     ) {
                         Box(
@@ -338,7 +337,7 @@ private fun HeroSlideContent(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FocusableCard(
-                        shape = RoundedCornerShape(50),
+                        shape = AminShapes.Control,
                         focusedScale = 1.035f,
                         onClick = onOpen,
                         onInteractionFocusChanged = { primaryFocused = it }
@@ -410,7 +409,7 @@ private fun HeroSlideContent(
                             Modifier
                                 .width(if (index == activeIndex) 24.dp else 7.dp)
                                 .height(7.dp)
-                                .clip(CircleShape)
+                                .clip(AminShapes.Bar)
                                 .background(
                                     if (index == activeIndex) CinemaRed
                                     else Color.White.copy(alpha = 0.34f)
@@ -440,7 +439,7 @@ private fun HeroCarouselArrow(
     modifier: Modifier = Modifier
 ) {
     FocusableCard(
-        shape = CircleShape,
+        shape = AminShapes.Control,
         focusedScale = 1.12f,
         onClick = onClick,
         onInteractionFocusChanged = onFocusChanged,
@@ -460,7 +459,7 @@ private fun HeroCarouselArrow(
                         if (focused) Color.White
                         else Color.White.copy(alpha = 0.32f)
                     ),
-                    CircleShape
+                    AminShapes.Control
                 )
         ) {
             Icon(
@@ -498,7 +497,7 @@ private fun HeroMetadata(item: SpotlightItem) {
             val isDub = label == "دوبله فارسی"
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(AminShapes.Small)
                     .background(
                         if (isDub) Color(0xFF087A4B).copy(alpha = 0.94f)
                         else Color.Black.copy(alpha = 0.78f)
@@ -508,7 +507,7 @@ private fun HeroMetadata(item: SpotlightItem) {
                             0.5.dp,
                             if (isDub) Color.Transparent else Color.White.copy(alpha = 0.26f)
                         ),
-                        RoundedCornerShape(7.dp)
+                        AminShapes.Small
                     )
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {

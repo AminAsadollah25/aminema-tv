@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -81,13 +80,18 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -101,11 +105,15 @@ import com.amin.tvos.ui.components.authenticatedPosterModel
 import com.amin.tvos.ui.components.rememberArtworkAccent
 import com.amin.tvos.data.FilmRoozTrailerLookup
 import kotlinx.coroutines.delay
+import com.amin.tvos.ui.theme.AminShapes
 
 internal class HomeRailPreviewState {
     class Anchor(val item: CatalogItem) {
         val requester = FocusRequester()
-        var bounds by mutableStateOf(Rect.Zero)
+        /** Measured only when asked: scrolling a rail must not recompute every card's position. */
+        internal var coordinates: LayoutCoordinates? = null
+        val bounds: Rect
+            get() = coordinates?.takeIf { it.isAttached }?.previewBounds() ?: Rect.Zero
     }
 
     data class Request(val anchor: Anchor, val mouse: Boolean)
@@ -275,7 +283,7 @@ private fun railPreviewAnchor(anchor: HomeRailPreviewState.Anchor, preview: Home
                 else -> false
             }
         }
-        .onGloballyPositioned { anchor.bounds = it.previewBounds() }
+        .onPlaced { anchor.coordinates = it }
 }
 
 internal fun Modifier.trackRailPreviewPointer(preview: HomeRailPreviewState) =
@@ -378,18 +386,33 @@ internal fun QuickPreviewSlot(
         label = "quickPreviewReveal"
     ) { if (it) 1f else 0f }
     val showPanel = transition.currentState || transition.targetState
+    // Height the open card grows to; unspecified keeps the resting card's own height.
+    val grownHeight = when {
+        !showPanel -> Dp.Unspecified
+        fullWidth -> bannerHeight
+        grows -> expandedHeight
+        else -> Dp.Unspecified
+    }
     Box(
-        (if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(cardWidth + (wideWidth - cardWidth) * revealProgress.value))
-            .then(when {
-                fullWidth && showPanel -> Modifier.height(
-                    measuredCardHeight + (bannerHeight - measuredCardHeight).coerceAtLeast(0.dp) * revealProgress.value
-                )
-                grows && showPanel -> Modifier.height(
-                    measuredCardHeight + (expandedHeight - measuredCardHeight).coerceAtLeast(0.dp) * revealProgress.value
-                )
-                reserveHeight -> Modifier.heightIn(min = bannerHeight)
-                else -> Modifier
-            })
+        Modifier
+            // The reveal runs in the layout phase: the slot is re-measured per frame, but the
+            // card and the panel inside it are no longer recomposed sixty times a second.
+            .layout { measurable, constraints ->
+                val progress = revealProgress.value
+                val width = if (fullWidth && constraints.hasBoundedWidth) constraints.maxWidth
+                    else constraints.constrainWidth((cardWidth + (wideWidth - cardWidth) * progress).roundToPx())
+                val slot = if (grownHeight.isSpecified) {
+                    val height = constraints.constrainHeight((measuredCardHeight +
+                        (grownHeight - measuredCardHeight).coerceAtLeast(0.dp) * progress).roundToPx())
+                    Constraints.fixed(width, height)
+                } else {
+                    val min = if (reserveHeight)
+                        constraints.constrainHeight(bannerHeight.roundToPx()) else constraints.minHeight
+                    Constraints(width, width, min, constraints.maxHeight)
+                }
+                val placeable = measurable.measure(slot)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
             .then(if (showPanel) Modifier.clipToBounds() else Modifier)
             .bringIntoViewRequester(reveal),
         contentAlignment = Alignment.TopStart
@@ -398,6 +421,7 @@ internal fun QuickPreviewSlot(
             .onSizeChanged { measuredCardHeight = with(density) { it.height.toDp() } }
             .graphicsLayer { alpha = (1f - 1.8f * revealProgress.value).coerceIn(0f, 1f) })
         if (showPanel) {
+            // Deliberately not remembered: metadata and trailer links can arrive while it is open.
             val title = binding.resolve(item)
             PreviewPanel(
                 item = title,
@@ -507,7 +531,7 @@ private fun PreviewPanel(
                     true
                 } else false
             },
-        shape = RoundedCornerShape(20.dp),
+        shape = AminShapes.Card,
         color = Color(0xFF151824),
         contentColor = Color.White,
         border = BorderStroke(
@@ -604,7 +628,7 @@ private fun PreviewPanel(
 @Composable
 internal fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(50)
+    val shape = AminShapes.Control
     IconButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused }
@@ -742,6 +766,7 @@ private fun PreviewAction(
         modifier = modifier.heightIn(min = 48.dp)
             .focusProperties { canFocus = interactive }
             .onFocusChanged { focused = it.isFocused },
+        shape = AminShapes.Control,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (highContrast) Color.White else Color(0xA62C3040),

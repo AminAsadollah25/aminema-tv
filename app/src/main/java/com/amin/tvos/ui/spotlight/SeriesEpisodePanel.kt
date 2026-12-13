@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amin.tvos.data.model.Episode
 import com.amin.tvos.data.model.Season
+import com.amin.tvos.ui.theme.AminShapes
 
 internal enum class LabSeriesMode(val label: String) {
     DARK("تیره"), LIGHT("روشن"), CLASSIC("کلاسیک")
@@ -260,7 +260,7 @@ private fun LabEpisodeRow(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(13.dp)
+    val shape = AminShapes.Control
     val status = when {
         !episode.isAvailableOnline -> if (sourceFallback) "باز کردن در سایت منبع" else "پخش آنلاین در دسترس نیست"
         info.resumeLabel.isNotBlank() -> info.resumeLabel
@@ -282,7 +282,7 @@ private fun LabEpisodeRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (showThumbnail) {
-            artwork(episode, true, Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+            artwork(episode, true, Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(AminShapes.Small))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             LabType(episode.title.persianDigits(), colors.text, if (compact) 17 else 20, FontWeight.SemiBold)
@@ -291,7 +291,7 @@ private fun LabEpisodeRow(
                 LabType(status, colors.quiet, 14)
             }
             if (info.progress != null) {
-                val trackShape = RoundedCornerShape(8.dp)
+                val trackShape = AminShapes.Small
                 Box(
                     Modifier.padding(top = 2.dp).fillMaxWidth().height(4.dp)
                         .clip(trackShape).background(colors.track)
@@ -316,7 +316,7 @@ private fun LabEpisodePreview(
     modifier: Modifier,
     onPlay: (() -> Unit)?
 ) {
-    val outline = RoundedCornerShape(18.dp)
+    val outline = AminShapes.Card
     Column(modifier.padding(top = if (compact) 5.dp else 10.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(outline)) {
             artwork(episode, false, Modifier.fillMaxSize())
@@ -350,7 +350,7 @@ internal fun LabChip(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = AminShapes.Panel
     Box(
         modifier.heightIn(min = 48.dp)
             .onFocusChanged { focused = it.isFocused }

@@ -3,7 +3,6 @@ package com.amin.tvos.ui.home
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,6 +26,7 @@ import com.amin.tvos.data.MarathonAtlas
 import com.amin.tvos.ui.components.authenticatedPosterModel
 import kotlin.math.cos
 import kotlin.math.sin
+import com.amin.tvos.ui.theme.AminShapes
 
 data class JourneyArtworkSource(val image: String, val page: String)
 internal data class JourneyColors(val base: Color, val accent: Color)
@@ -56,7 +56,7 @@ fun JourneyArtwork(
     val context = LocalContext.current
     val width = if (portrait) 240 else 720
     val height = if (portrait) 360 else 400
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(
+    Box(modifier.clip(AminShapes.Control).background(Brush.linearGradient(
         listOf(colors.accent.copy(alpha = .84f), colors.base, colors.base)))) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height

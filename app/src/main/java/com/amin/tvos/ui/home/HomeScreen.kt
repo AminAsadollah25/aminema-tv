@@ -17,12 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +76,7 @@ import java.util.Calendar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.amin.tvos.diagnostics.StartupDiagnostics
+import com.amin.tvos.ui.theme.AminShapes
 
 @Composable
 internal fun HomeScreen(
@@ -658,7 +656,6 @@ internal fun HomeScreen(
 
     // Recomputed every minute so the greeting keeps up with the clock on a TV that is
     // left running, and again whenever the underlying data changes.
-    var greetingVariant by remember { mutableIntStateOf(0) }
     var minuteTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -671,11 +668,11 @@ internal fun HomeScreen(
         }
     }
     val greeting = remember(
-        greetingVariant, minuteTick, continueWatching.size, catalogSections
+        minuteTick, continueWatching.size, catalogSections
     ) {
         buildSmartGreeting(
             now = Calendar.getInstance(),
-            variant = greetingVariant,
+            variant = 0,
             hasContinue = continueWatching.isNotEmpty(),
             hasCatalog = catalogSections.any { it.all.isNotEmpty() }
         )
@@ -766,103 +763,43 @@ internal fun HomeScreen(
             enter = fadeIn(tween(420)) +
                 slideInVertically(tween(480, easing = FastOutSlowInEasing)) { -it / 3 }
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 48.dp)
-            ) {
-                coil.compose.AsyncImage(
-                    model = remember(context) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(R.drawable.aminema_mascot)
-                            .size(108, 108)
-                            .build()
-                    },
-                    contentDescription = "Aminema",
-                    modifier = Modifier.size(54.dp)
-                )
-                Spacer(Modifier.width(13.dp))
-                Column {
-                    Text("AMINEMA", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "سینمای فارسی‌زبانان کهکشان",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CinemaRed
+            HomeTopBar(
+                greeting = greeting,
+                onAction = { action ->
+                    when (action) {
+                        // Scroll to the row rather than launching straight into the last
+                        // title: the user still gets to choose which one to resume.
+                        GreetingAction.CONTINUE_LAST -> coroutineScope.launch {
+                            if (continueWatching.isNotEmpty()) {
+                                scrollState.animateScrollToItem(continueRowIndex)
+                            }
+                        }
+                        GreetingAction.PICK_MOVIE -> jumpToCinema(CatalogKind.MOVIE)
+                        GreetingAction.PICK_SERIES -> jumpToCinema(CatalogKind.SERIES)
+                        GreetingAction.SURPRISE ->
+                            viewModel.randomCatalogItem()?.let {
+                                openSpotlight(spotlightForCatalog(it))
+                            }
+                        GreetingAction.NONE -> Unit
+                    }
+                },
+                onSearch = {
+                    context.startActivity(android.content.Intent(context, SearchActivity::class.java))
+                },
+                onLiveTv = {
+                    context.startActivity(
+                        android.content.Intent(context, com.amin.tvos.ui.livetv.LiveTvActivity::class.java)
                     )
-                }
-                Spacer(Modifier.weight(1f))
-                FocusableCard(
-                    shape = RoundedCornerShape(50),
-                    onClick = {
-                        context.startActivity(
-                            android.content.Intent(context, SearchActivity::class.java)
-                        )
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("جستجو", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                FocusableCard(
-                    shape = RoundedCornerShape(50),
-                    onClick = {
-                        context.startActivity(
-                            android.content.Intent(context, com.amin.tvos.ui.livetv.LiveTvActivity::class.java)
-                        )
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.SmartDisplay,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("پخش زنده", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                FocusableCard(
-                    shape = RoundedCornerShape(50),
-                    onClick = {
-                        onRefreshCatalog(HomeViewModel.IRANIAN_SERVICE_ID)
-                        onRefreshCatalog("parsiflix")
-                        onRefreshCatalog(HomeViewModel.INTERNATIONAL_SERVICE_ID)
-                        onRefreshCatalog(HomeViewModel.MYMOVIZ_SERVICE_ID)
-                    }
-                ) {
-                    Icon(
-                        Icons.Filled.Sync,
-                        contentDescription = "بروزرسانی آرشیوها",
-                        modifier = Modifier.padding(12.dp).size(22.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                FocusableCard(
-                    shape = RoundedCornerShape(50),
-                    onClick = onOpenSettings
-                ) {
-                    Icon(
-                        Icons.Filled.Settings,
-                        contentDescription = "تنظیمات",
-                        modifier = Modifier.padding(12.dp).size(22.dp)
-                    )
-                }
-            }
+                },
+                syncing = refreshingCatalogServices.isNotEmpty(),
+                onSync = {
+                    onRefreshCatalog(HomeViewModel.IRANIAN_SERVICE_ID)
+                    onRefreshCatalog("parsiflix")
+                    onRefreshCatalog(HomeViewModel.INTERNATIONAL_SERVICE_ID)
+                    onRefreshCatalog(HomeViewModel.MYMOVIZ_SERVICE_ID)
+                },
+                onSettings = onOpenSettings
+            )
         }
 
         Spacer(Modifier.height(18.dp))
@@ -880,31 +817,6 @@ internal fun HomeScreen(
         ) {
             Spacer(Modifier.height(20.dp))
         }
-
-        // ---------- Smart greeting ----------
-        SmartGreetingHeader(
-            greeting = greeting,
-            onAction = { action ->
-                when (action) {
-                    // Scroll to the row rather than launching straight into the last
-                    // title: the user still gets to choose which one to resume.
-                    GreetingAction.CONTINUE_LAST -> coroutineScope.launch {
-                        if (continueWatching.isNotEmpty()) {
-                            scrollState.animateScrollToItem(continueRowIndex)
-                        }
-                    }
-                    GreetingAction.PICK_MOVIE -> jumpToCinema(CatalogKind.MOVIE)
-                    GreetingAction.PICK_SERIES -> jumpToCinema(CatalogKind.SERIES)
-                    GreetingAction.SURPRISE ->
-                        viewModel.randomCatalogItem()?.let {
-                            openSpotlight(spotlightForCatalog(it))
-                        }
-                    GreetingAction.NONE -> Unit
-                }
-            },
-            onShuffle = { greetingVariant++ }
-        )
-        Spacer(Modifier.height(14.dp))
         }
         }
 
@@ -1246,7 +1158,7 @@ internal fun HomeScreen(
                 key = { (service, quickLink) -> "${service.id}:${quickLink.id}" }
             ) { (service, quickLink) ->
                     FocusableCard(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AminShapes.Card,
                         onClick = { openQuickLink(service, quickLink) }
                     ) {
                         Row(

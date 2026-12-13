@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -33,6 +32,7 @@ import com.amin.tvos.ui.components.RailNavigationControls
 import com.amin.tvos.ui.theme.CinemaRed
 import com.amin.tvos.ui.theme.TextSecondary
 import java.util.concurrent.TimeUnit
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * One "latest" row: title, `همه | فیلم | سریال` selector, refresh, and a TV-friendly
@@ -69,7 +69,7 @@ internal fun CatalogSectionRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CatalogFilter.entries.forEach { entry ->
                         FocusableCard(
-                            shape = RoundedCornerShape(50),
+                            shape = AminShapes.Control,
                             onClick = { onFilterChange(entry) }
                         ) {
                             Text(
@@ -85,7 +85,7 @@ internal fun CatalogSectionRow(
             Spacer(Modifier.weight(1f))
             if (onOpenAll != null) {
                 FocusableCard(
-                    shape = RoundedCornerShape(50),
+                    shape = AminShapes.Control,
                     onClick = onOpenAll
                 ) {
                     Text(
@@ -106,7 +106,7 @@ internal fun CatalogSectionRow(
                 Spacer(Modifier.width(12.dp))
             }
             FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 enabled = !isRefreshing,
                 onClick = onRefresh
             ) {

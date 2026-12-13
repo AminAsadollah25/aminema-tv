@@ -50,6 +50,8 @@ class FarsiLandActivity:ComponentActivity() {
     private val triedQualities=mutableSetOf<String>()
     private var recovering=false
     private val triedPlayers=mutableSetOf<String>()
+    private var noPictureSince=0L
+    private companion object { val undecodable=mutableSetOf<String>() }
     private var ticks=0
     private var custom:View?=null
     private var customCallback:WebChromeClient.CustomViewCallback?=null
@@ -191,7 +193,7 @@ class FarsiLandActivity:ComponentActivity() {
         startup.reset()
         progress.reset();stallRetryUsed=false;seekRetryUsed=false
         stopped=false;playing=false;preparing=isPlayablePage(url);inFlight=false;chosenDocument=-1;startedAt=SystemClock.elapsedRealtime();flowStartedAt=startedAt;ticks=0
-        triedQualities.clear();recovering=false;triedPlayers.clear()
+        triedQualities.clear();recovering=false;triedPlayers.clear();noPictureSince=0L
         error.visibility=View.GONE;handler.removeCallbacks(tick)
         if(preparing && !live) showPlaybackLoading()
         if(!live && FarsiPlexPublicPages.isSource(url)){
@@ -244,6 +246,12 @@ class FarsiLandActivity:ComponentActivity() {
                         web.evaluateJavascript("(function(){var a=$nodes;if(a[$index])a[$index].click();})()",null)}
                     else if(labels.isNotEmpty())fail("کیفیت مجاز پیدا نشد؛ گزینهٔ ۲۱۶۰ خودکار انتخاب نمی‌شود.")
                 }
+                "other-player" -> if(triedPlayers.add(FarsiLandPolicy.SUPPORTED_PLAYER)){
+                    startedAt=SystemClock.elapsedRealtime()
+                    if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","switch-to=${FarsiLandPolicy.SUPPORTED_PLAYER}")
+                    clickPlayer(FarsiLandPolicy.SUPPORTED_PLAYER)
+                }
+                "buffering" -> if(!startup.confirmed && !live && lowerStartupQuality(data))return@evaluateJavascript
                 "player-error" -> recoverOrFail("پلیر سایت خطا داد؛ دوباره تلاش کن یا سرور دیگری را در سایت انتخاب کن.")
             }
             if(startup.confirmed && !stopped && !recovering && progress.stalled(
@@ -253,6 +261,31 @@ class FarsiLandActivity:ComponentActivity() {
             if(!startup.confirmed && !stopped && isPlayablePage(web.url.orEmpty()) &&
                 SystemClock.elapsedRealtime()-startedAt>45_000)recoverOrFail("پخش در مهلت مقرر آماده نشد.")
         }
+    }
+    private fun clickPlayer(name:String){
+        val label=JSONObject.quote(name)
+        web.evaluateJavascript("(function(){var a=${FarsiLandScripts.alternatePlayerNodes}.find(function(e){return e.querySelector('p').textContent.trim()===$label && !e.classList.contains('nonex');});if(a)a.click();})()",null)
+    }
+    /**
+     * Video data is there but no picture comes out: this device cannot decode that quality (or
+     * the line is too slow for it). Take the next lower official quality after ten seconds, and
+     * remember it while the app runs so the next title does not wait again.
+     */
+    private fun lowerStartupQuality(data:JSONObject?):Boolean {
+        val now=SystemClock.elapsedRealtime()
+        val current=data?.optString("quality").orEmpty()
+        val noPicture=data!=null && !data.optBoolean("paused",true) && data.optInt("ready",-1)==1 && data.optDouble("buffered",0.0)>=1.0
+        if(!noPicture || current.isBlank()){noPictureSince=0L;return false}
+        if(noPictureSince==0L)noPictureSince=now
+        if(now-noPictureSince < if(current in undecodable)1_500L else 10_000L)return false
+        val array=data?.optJSONArray("qualities")
+        val labels=(0 until (array?.length()?:0)).map{array!!.optString(it)}
+        val lower=FarsiLandPolicy.lowerQuality(current,labels,triedQualities)?:return false
+        undecodable.add(current);triedQualities.add(current);triedQualities.add(lower)
+        noPictureSince=0L;startedAt=now;startup.reset();progress.reset()
+        if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","startup-lower-quality=$lower")
+        web.evaluateJavascript(FarsiLandScripts.selectStalledQuality(lower),null)
+        return true
     }
     /** One short backwards seek, then at most one official quality switch per attempt. */
     private fun recoverStalledQuality(){
@@ -327,8 +360,7 @@ class FarsiLandActivity:ComponentActivity() {
             if(alternative!=null){
                 triedPlayers.add(alternative);startedAt=SystemClock.elapsedRealtime()
                 if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","fallback-player=$alternative")
-                val label=JSONObject.quote(alternative)
-                web.evaluateJavascript("(function(){var a=$players.find(function(e){return e.querySelector('p').textContent.trim()===$label && !e.classList.contains('nonex');});if(a)a.click();})()",null)
+                clickPlayer(alternative)
                 handler.removeCallbacks(tick);handler.post(tick)
                 return@evaluateJavascript
             }

@@ -151,6 +151,30 @@ class GenreArchiveLoader(
             (function() {
               function text(node) { return node ? (node.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
               function digits(s) { return s.replace(/[۰-۹]/g, function(c) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)); }); }
+              function nodeText(root, selector) { return text(root && root.querySelector(selector)); }
+              ${MyMovizClassicCards.script}
+              // Current layout: the same public rows that search and the catalog sync already read.
+              if (document.querySelector('li[data-feed-row]')) {
+                var extra = {};
+                document.querySelectorAll('li[data-feed-row]').forEach(function(row) {
+                  var link = row.querySelector('h2.r-t a.r-a[href]'); if (!link) return;
+                  extra[new URL(link.getAttribute('href'), location.href).pathname] = {
+                    rating: nodeText(row, '.sc-s .sc-n').replace(/[^0-9.]/g, ''),
+                    summary: nodeText(row, '.r-plot')
+                  };
+                });
+                var more = document.querySelector('a#moreBtn[href], #mPager a.pg[aria-label="صفحهٔ بعد"][href]');
+                var moreUrl = more ? new URL(more.getAttribute('href'), location.href) : null;
+                AminGenre.result(JSON.stringify({recognized: true,
+                  items: parseClassicMyMoviz(document, null).map(function(item) {
+                    var detail = extra[new URL(item.contentUrl).pathname] || {};
+                    item.rating = detail.rating || ''; item.summary = detail.summary || '';
+                    item.dubbed = item.hasPersianDub; item.subtitled = item.hasPersianSubtitle;
+                    return item;
+                  }),
+                  totalCount: -1, nextUrl: moreUrl && !moreUrl.hash ? moreUrl.href : ''}));
+                return;
+              }
               var countNode = document.querySelector('.mv-results__count');
               var count = digits(text(countNode)).match(/[0-9][0-9,]*/);
               var rows = Array.from(document.querySelectorAll('.mv-results-grid .mv-ritem'));

@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -39,6 +38,7 @@ import com.amin.tvos.ui.theme.Ink
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
 import com.amin.tvos.ui.components.authenticatedPosterModel
+import com.amin.tvos.ui.theme.AminShapes
 
 sealed interface EpisodeNavState {
     data object Loading : EpisodeNavState
@@ -152,7 +152,7 @@ fun EpisodeNavigatorInline(
                                     modifier = Modifier.height(48.dp).then(
                                         if (isSelected) Modifier.focusRequester(entryFocus) else Modifier
                                     ),
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = AminShapes.Panel,
                                     focusedScale = 1.05f,
                                     onClick = { selectedSeason = season }
                                 ) { focused ->
@@ -167,7 +167,7 @@ fun EpisodeNavigatorInline(
                                                 }
                                             )
                                             .then(
-                                                if (!focused && !isSelected) Modifier.border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(24.dp)) else Modifier
+                                                if (!focused && !isSelected) Modifier.border(1.dp, Color.White.copy(alpha = 0.1f), AminShapes.Panel) else Modifier
                                             )
                                             .padding(horizontal = 24.dp),
                                         contentAlignment = Alignment.Center
@@ -216,7 +216,7 @@ fun EpisodeNavigatorInline(
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.08f), AminShapes.Control)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ChevronRight,
@@ -244,7 +244,7 @@ fun EpisodeNavigatorInline(
                                                     Modifier.focusRequester(entryFocus)
                                                 else Modifier
                                             ),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = AminShapes.Control,
                                         focusedScale = 1.06f,
                                         onClick = {
                                             if (openSource) onUnavailableEpisode?.invoke()
@@ -280,7 +280,7 @@ fun EpisodeNavigatorInline(
                                             
                                             // Focus border overlay
                                             if (focused) {
-                                                Box(modifier = Modifier.fillMaxSize().border(3.dp, Color.White, RoundedCornerShape(12.dp)))
+                                                Box(modifier = Modifier.fillMaxSize().border(3.dp, Color.White, AminShapes.Control))
                                             }
 
                                             // Episode Info Overlay
@@ -313,7 +313,7 @@ fun EpisodeNavigatorInline(
                                                     if (!openSource) Box(
                                                         modifier = Modifier
                                                             .size(32.dp)
-                                                            .background(if (focused) CinemaRed else Color.White.copy(alpha = 0.2f), RoundedCornerShape(50)),
+                                                            .background(if (focused) CinemaRed else Color.White.copy(alpha = 0.2f), AminShapes.Small),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(
@@ -363,7 +363,7 @@ fun EpisodeNavigatorInline(
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.08f), AminShapes.Control)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ChevronLeft,

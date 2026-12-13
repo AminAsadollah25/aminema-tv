@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Search
@@ -52,6 +51,7 @@ import com.amin.tvos.ui.theme.SurfaceDark
 import com.amin.tvos.ui.theme.SurfaceElevated
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Aminema's native TV search deck.
@@ -80,7 +80,7 @@ fun SearchKeyboard(
         // backdrop; the keys below provide the stronger contrast hierarchy.
         color = SurfaceDark.copy(alpha = 0.84f),
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(24.dp),
+        shape = AminShapes.Panel,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         shadowElevation = 18.dp
     ) {
@@ -185,7 +185,7 @@ private fun SearchDisplay(query: String, persian: Boolean) {
             .fillMaxWidth()
             .height(58.dp),
         color = Color.Black.copy(alpha = 0.32f),
-        shape = RoundedCornerShape(16.dp),
+        shape = AminShapes.Card,
         border = BorderStroke(
             width = 1.5.dp,
             color = if (query.isBlank()) {
@@ -202,7 +202,7 @@ private fun SearchDisplay(query: String, persian: Boolean) {
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .background(CinemaRed.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
+                    .background(CinemaRed.copy(alpha = 0.15f), AminShapes.Control),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -233,7 +233,7 @@ private fun SearchDisplay(query: String, persian: Boolean) {
             Spacer(Modifier.width(16.dp))
             Surface(
                 color = Color.White.copy(alpha = 0.07f),
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
             ) {
                 Text(
@@ -339,7 +339,7 @@ private fun DeckKey(
             ),
         color = background,
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(11.dp),
+        shape = AminShapes.Control,
         border = BorderStroke(
             if (highlighted) 2.dp else 1.dp,
             if (highlighted) Color.White.copy(alpha = 0.88f)

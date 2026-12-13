@@ -70,6 +70,7 @@ import com.amin.tvos.data.model.Episode
 import com.amin.tvos.data.model.Season
 import com.amin.tvos.data.model.SeriesEdition
 import kotlinx.coroutines.delay
+import com.amin.tvos.ui.theme.AminShapes
 
 private val PickerInk = Color(0xFF111319)
 private val PickerAccent = Color(0xFFE50914)
@@ -233,9 +234,9 @@ private fun EpisodeDropdown(
             Column(
                 Modifier
                     .width(if (seasons.size > 1) 430.dp else 300.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(AminShapes.Card)
                     .background(PickerInk)
-                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), RoundedCornerShape(20.dp))
+                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), AminShapes.Card)
                     .padding(10.dp)
             ) {
                 if (editions.size > 1) {
@@ -325,7 +326,7 @@ private fun PickerItem(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = AminShapes.Control
     val content = if (focused) Color(0xFF0B0B0F) else Color.White
     Row(
         modifier

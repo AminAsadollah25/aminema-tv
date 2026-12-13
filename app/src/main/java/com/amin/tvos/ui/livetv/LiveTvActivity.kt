@@ -78,6 +78,7 @@ import com.amin.tvos.data.model.LiveHealthStatus
 import com.amin.tvos.ui.theme.AminTvTheme
 import kotlinx.coroutines.delay
 import java.net.URI
+import com.amin.tvos.ui.theme.AminShapes
 
 class LiveTvActivity : BrowserActivity() {
     private val app get() = application as AminTvApp
@@ -351,7 +352,7 @@ class LiveTvActivity : BrowserActivity() {
         val interaction = remember { MutableInteractionSource() }
         val focused by interaction.collectIsFocusedAsState()
         val hovered by interaction.collectIsHoveredAsState()
-        val shape = RoundedCornerShape(6.dp)
+        val shape = AminShapes.Small
         val fill = when {
             focused || hovered -> Color(LiveGuideStyle.Focused)
             active == true && role != Role.Tab -> Color(LiveGuideStyle.Selected)

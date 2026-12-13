@@ -19,7 +19,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as columnItems
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterList
@@ -72,6 +71,7 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amin.tvos.ui.theme.AminShapes
 
 private enum class LibraryTypeFilter(val label: String) {
     ALL("همه"),
@@ -308,7 +308,7 @@ internal fun CatalogLibraryScreen(
         ) {
             FocusableCard(
                 modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 onClick = onBack
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -321,7 +321,7 @@ internal fun CatalogLibraryScreen(
             }
             Spacer(Modifier.width(18.dp))
             if (allowRemoteLoading) FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 enabled = !isRefreshing,
                 onClick = {
                     onRefresh()
@@ -347,7 +347,7 @@ internal fun CatalogLibraryScreen(
             Text("فیلتر و مرتب‌سازی", color = TextSecondary)
             Spacer(Modifier.width(18.dp))
             FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 onClick = { viewMode = LibraryViewMode.GRID }
             ) {
                 Icon(
@@ -358,7 +358,7 @@ internal fun CatalogLibraryScreen(
                 )
             }
             FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 onClick = { viewMode = LibraryViewMode.LIST }
             ) {
                 Icon(
@@ -511,7 +511,7 @@ internal fun CatalogLibraryScreen(
 @Composable
 private fun LoadingMoreLabel(loading: Boolean, onClick: () -> Unit) {
     FocusableCard(
-        shape = RoundedCornerShape(50),
+        shape = AminShapes.Control,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -541,7 +541,7 @@ private fun CatalogListItem(item: CatalogItem, onClick: () -> Unit, modifier: Mo
     val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl)
     FocusableCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = AminShapes.Card,
         focusedScale = 1.015f,
         onClick = onClick
     ) { focused ->
@@ -608,7 +608,7 @@ private fun CatalogListItem(item: CatalogItem, onClick: () -> Unit, modifier: Mo
             Box(
                 modifier = Modifier
                     .size(width = 112.dp, height = 168.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(AminShapes.Control)
                     .background(SurfaceElevated)
             ) {
                 if (item.posterUrl.isNotBlank()) {
@@ -638,7 +638,7 @@ private fun MetaPill(text: String) {
         color = TextSecondary,
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(AminShapes.Tag)
             .background(Color.Black.copy(alpha = 0.24f))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         maxLines = 1,
@@ -672,7 +672,7 @@ private fun <T> FilterGroup(
                 else -> value.name
             }
             FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 onClick = { onSelected(value) }
             ) {
                 Text(
@@ -699,7 +699,7 @@ private fun FilterGroup(
     ) {
         values.forEach { value ->
             FocusableCard(
-                shape = RoundedCornerShape(50),
+                shape = AminShapes.Control,
                 onClick = { onSelected(value) }
             ) {
                 Text(

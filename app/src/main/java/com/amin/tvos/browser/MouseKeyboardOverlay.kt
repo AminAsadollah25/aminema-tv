@@ -97,8 +97,8 @@ class MouseKeyboardOverlay(
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FA15151D"))
                 cornerRadii = floatArrayOf(
-                    dp(24).toFloat(), dp(24).toFloat(),
-                    dp(24).toFloat(), dp(24).toFloat(),
+                    dp(12).toFloat(), dp(12).toFloat(),
+                    dp(12).toFloat(), dp(12).toFloat(),
                     0f, 0f, 0f, 0f
                 )
                 setStroke(dp(1), Color.parseColor("#30303B"))
@@ -126,7 +126,7 @@ class MouseKeyboardOverlay(
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            background = rounded("#3A1218", 50, "#74222A")
+            background = rounded("#3A1218", 8, "#74222A")
         }
         header.addView(
             fieldBadge,
@@ -142,7 +142,7 @@ class MouseKeyboardOverlay(
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             textDirection = View.TEXT_DIRECTION_LTR
             setPadding(dp(16), 0, dp(16), 0)
-            background = rounded("#20202A", 14, "#363642")
+            background = rounded("#20202A", 8, "#363642")
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.START
         }
@@ -515,7 +515,7 @@ class MouseKeyboardOverlay(
                 else -> "#24242E"
             }
             val stroke = if (active) "#F5F5F7" else "#353541"
-            background = rounded(color, 11, stroke, if (active) 2 else 1)
+            background = rounded(color, 6, stroke, if (active) 2 else 1)
             scaleX = if (active) 1.035f else 1f
             scaleY = if (active) 1.035f else 1f
         }

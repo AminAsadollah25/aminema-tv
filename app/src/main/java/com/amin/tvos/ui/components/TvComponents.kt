@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
@@ -44,9 +45,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,6 +83,7 @@ import com.amin.tvos.ui.theme.SurfaceElevated
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Shared cinematic interaction for DPAD and a real USB/Bluetooth mouse.
@@ -91,9 +96,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun FocusableCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    shape: RoundedCornerShape = AminShapes.Card,
     enabled: Boolean = true,
     focusedScale: Float = 1.045f,
+    /** No frame or fill until focused, for an action inside a bar that already has its own. */
+    flat: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     onInteractionFocusChanged: (Boolean) -> Unit = {},
@@ -108,7 +115,9 @@ fun FocusableCard(
     androidx.compose.runtime.LaunchedEffect(focused) {
         onInteractionFocusChanged(focused)
     }
-    val scale by animateFloatAsState(
+    // The three animated values stay as State objects and are read only while drawing. Reading
+    // them here in composition rebuilt two complete cards on every frame of every DPAD move.
+    val scale = animateFloatAsState(
         targetValue = when {
             pressed -> if (focused) 1.015f else 0.985f
             focused -> focusedScale
@@ -123,39 +132,38 @@ fun FocusableCard(
         ),
         label = "focusScale"
     )
-    val containerColor by animateColorAsState(
+    val containerColor = animateColorAsState(
         // Liquid-glass treatment without an expensive runtime blur: a tinted translucent
         // material, a hairline highlight and the cinematic backdrop remain visible behind it.
         // Keep the focused state only slightly brighter so a rail does not become visually noisy.
         targetValue = if (focused) {
             Color(0xFF4B4B5A).copy(alpha = 0.86f)
         } else {
-            Color(0xFF252530).copy(alpha = 0.76f)
+            Color(0xFF252530).copy(alpha = if (flat) 0f else 0.76f)
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "focusBrightness"
     )
-    val elevation by animateDpAsState(
-        targetValue = if (focused) 18.dp else 2.dp,
+    val elevation = animateDpAsState(
+        targetValue = if (focused) 18.dp else if (flat) 0.dp else 2.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "focusElevation"
     )
-    Surface(
-        color = containerColor,
-        contentColor = TextPrimary,
-        shape = shape,
-        shadowElevation = elevation,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (focused) 1.2.dp else 0.7.dp,
-            color = Color.White.copy(alpha = if (focused) 0.48f else 0.14f)
-        ),
+    Box(
+        propagateMinConstraints = true,
         modifier = modifier
             .alpha(if (enabled) 1f else 0.34f)
             .zIndex(if (focused) 2f else 0f)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                shadowElevation = elevation.value.toPx()
+                this.shape = shape
+                clip = false
+            }
             .onFocusChanged { dpadFocused = it.isFocused || it.hasFocus }
             // Some Android TV mouse stacks do not emit HoverInteraction consistently.
             // Observe raw pointer enter/exit without consuming clicks as a reliable fallback.
@@ -177,8 +185,22 @@ fun FocusableCard(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
+            .border(
+                width = if (focused) 1.2.dp else 0.7.dp,
+                color = Color.White.copy(alpha = if (focused) 0.48f else if (flat) 0f else 0.14f),
+                shape = shape
+            )
+            .drawBehind {
+                drawRoundRect(
+                    color = containerColor.value,
+                    cornerRadius = CornerRadius(shape.topStart.toPx(size, this))
+                )
+            }
+            .clip(shape)
     ) {
-        content(focused)
+        CompositionLocalProvider(LocalContentColor provides TextPrimary) {
+            content(focused)
+        }
     }
 }
 
@@ -203,7 +225,7 @@ fun RailNavigationControls(
     ) {
         FocusableCard(
             modifier = Modifier.size(width = 48.dp, height = 42.dp),
-            shape = RoundedCornerShape(50),
+            shape = AminShapes.Control,
             enabled = scrollState.value > 0,
             onClick = {
                 scope.launch {
@@ -223,7 +245,7 @@ fun RailNavigationControls(
         }
         FocusableCard(
             modifier = Modifier.size(width = 48.dp, height = 42.dp),
-            shape = RoundedCornerShape(50),
+            shape = AminShapes.Control,
             enabled = scrollState.value < scrollState.maxValue,
             onClick = {
                 scope.launch {
@@ -259,7 +281,7 @@ fun RailNavigationControls(
         // Right arrow (RTL: scroll right = previous)
         FocusableCard(
             modifier = Modifier.size(width = 48.dp, height = 42.dp),
-            shape = RoundedCornerShape(50),
+            shape = AminShapes.Control,
             enabled = listState.canScrollBackward,
             onClick = {
                 scope.launch {
@@ -281,7 +303,7 @@ fun RailNavigationControls(
         // Left arrow (RTL: scroll left = next)
         FocusableCard(
             modifier = Modifier.size(width = 48.dp, height = 42.dp),
-            shape = RoundedCornerShape(50),
+            shape = AminShapes.Control,
             enabled = listState.canScrollForward,
             onClick = {
                 scope.launch {
@@ -397,7 +419,7 @@ fun ServiceCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(AminShapes.Tag)
                         .background(Color.White.copy(alpha = 0.14f))
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
@@ -426,7 +448,7 @@ fun PosterCard(
 ) {
     // FilmRooz returns HTML for poster requests without the authenticated WebView
     // cookie, so the shared helper attaches it for same-host images only.
-    val posterModel = authenticatedPosterModel(item.posterUrl, item.url)
+    val posterModel = authenticatedPosterModel(item.posterUrl, item.url, 360, 540)
     FocusableCard(
         modifier = Modifier.width(190.dp),
         focusedScale = 1.06f,
@@ -479,7 +501,7 @@ fun PosterCard(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(10.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(AminShapes.Small)
                             .background(CinemaRed)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {

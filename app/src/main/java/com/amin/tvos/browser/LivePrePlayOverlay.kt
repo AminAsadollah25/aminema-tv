@@ -97,7 +97,7 @@ class LivePrePlayOverlay(
             isFocusableInTouchMode = true
             background = GradientDrawable().apply {
                 setColor(if (focusRetry) Color.rgb(226, 28, 44) else LiveGuideStyle.Surface)
-                cornerRadius = dp(if (focusRetry) 28 else 6).toFloat()
+                cornerRadius = dp(if (focusRetry) 8 else 6).toFloat()
             }
             setPadding(dp(30), dp(16), dp(30), dp(16))
             setOnClickListener { onStartRequested() }

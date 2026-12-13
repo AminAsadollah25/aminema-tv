@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,7 +67,10 @@ import com.amin.tvos.ui.theme.SurfaceDark
 import com.amin.tvos.ui.theme.TextPrimary
 import com.amin.tvos.ui.theme.TextSecondary
 import com.amin.tvos.ui.spotlight.SpotlightActivity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.amin.tvos.ui.theme.AminShapes
 
 /**
  * Unified search across the user's own services.
@@ -85,24 +87,17 @@ class SearchActivity : ComponentActivity() {
         SEARCH_SERVICE_IDS.associateWith(::SearchGroup)
     )
 
-    private lateinit var engines: Map<String, SiteSearchEngine>
+    private lateinit var root: FrameLayout
+    /** Created by the first search. Opening the page and typing need no browser at all. */
+    private val engines = mutableMapOf<String, SiteSearchEngine>()
+    private var searchJob: Job? = null
     private val app get() = application as AminTvApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemUi()
 
-        val root = FrameLayout(this)
-        // Each service gets its own engine so a slow site never delays the others.
-        engines = SEARCH_SERVICE_IDS.associateWith { serviceId ->
-            SiteSearchEngine(
-                context = this,
-                onResults = { id, results -> runOnUiThread { applyResults(id, results) } },
-                onFailure = { id, reason -> runOnUiThread { applyFailure(id, reason) } }
-            ).also { engine ->
-                root.addView(engine.view, FrameLayout.LayoutParams(2, 2))
-            }
-        }
+        root = FrameLayout(this)
 
         val compose = ComposeView(this).apply {
             setContent {
@@ -134,6 +129,18 @@ class SearchActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.servicesRepository.load()
             app.catalogRepository.load()
+        }
+    }
+
+    /** Each service gets its own engine so a slow site never delays the others. */
+    private fun engineFor(serviceId: String): SiteSearchEngine = engines.getOrPut(serviceId) {
+        SiteSearchEngine(
+            context = this,
+            onResults = { id, results -> runOnUiThread { applyResults(id, results) } },
+            onFailure = { id, reason -> runOnUiThread { applyFailure(id, reason) } }
+        ).also { engine ->
+            // Index 0 keeps the hidden page behind the Compose screen, as before.
+            root.addView(engine.view, 0, FrameLayout.LayoutParams(2, 2))
         }
     }
 
@@ -186,16 +193,21 @@ class SearchActivity : ComponentActivity() {
         val trimmed = query.trim()
         if (trimmed.length < 2) return
         keyboardVisible = false
-        SEARCH_SERVICE_IDS.forEach { serviceId ->
+        val services = SEARCH_SERVICE_IDS.mapNotNull { serviceId ->
             val service = app.servicesRepository.findById(serviceId)
-            if (service == null) {
-                applyFailure(serviceId, "سرویس تنظیم نشده است")
-                return@forEach
-            }
-            groups = groups + (
+            if (service == null) applyFailure(serviceId, "سرویس تنظیم نشده است")
+            else groups = groups + (
                 serviceId to SearchGroup(serviceId, loading = true, searched = true)
                 )
-            engines[serviceId]?.search(service, trimmed)
+            service
+        }
+        searchJob?.cancel()
+        searchJob = lifecycleScope.launch {
+            // Show "searching" first, then start one browser at a time instead of four at once.
+            services.forEach { service ->
+                delay(ENGINE_START_GAP_MS)
+                engineFor(service.id).search(service, trimmed)
+            }
         }
     }
 
@@ -270,7 +282,7 @@ class SearchActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     FocusableCard(
-                        shape = RoundedCornerShape(50),
+                        shape = AminShapes.Control,
                         onClick = { returnToHome() }
                     ) { focused ->
                         Row(
@@ -279,7 +291,7 @@ class SearchActivity : ComponentActivity() {
                                 .background(
                                     if (focused) Color.White.copy(alpha = 0.16f)
                                     else SurfaceDark,
-                                    RoundedCornerShape(50)
+                                    AminShapes.Control
                                 )
                                 .padding(horizontal = 17.dp, vertical = 11.dp)
                         ) {
@@ -332,7 +344,7 @@ class SearchActivity : ComponentActivity() {
     private fun CollapsedSearchBar(query: String, onEdit: () -> Unit) {
         FocusableCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = AminShapes.Card,
             onClick = onEdit
         ) { focused ->
             Row(
@@ -340,7 +352,7 @@ class SearchActivity : ComponentActivity() {
                     .fillMaxWidth()
                     .background(
                         if (focused) CinemaRed.copy(alpha = 0.10f) else SurfaceDark,
-                        RoundedCornerShape(18.dp)
+                        AminShapes.Card
                     )
                     .padding(horizontal = 20.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -454,6 +466,7 @@ class SearchActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val ENGINE_START_GAP_MS = 32L
         const val IRANIAN_ID = "farsiland"
         const val INTERNATIONAL_ID = "filmrooz"
         const val MYMOVIZ_ID = "mymoviz"

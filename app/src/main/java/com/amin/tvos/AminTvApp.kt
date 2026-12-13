@@ -37,8 +37,9 @@ class AminTvApp : Application(), coil.ImageLoaderFactory {
             .bitmapFactoryMaxParallelism(if(lowRam) 1 else 2)
             .okHttpClient {
                 okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply {
-                    maxRequests = 4
-                    maxRequestsPerHost = 2
+                    // Still below what an ordinary browser opens per site.
+                    maxRequests = if (lowRam) 4 else 8
+                    maxRequestsPerHost = if (lowRam) 2 else 4
                 }).build()
             }
             .build()

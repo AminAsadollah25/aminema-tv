@@ -1,5 +1,9 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.28.0/code77 — کارایی، نوار بالای Home، صفحهٔ عنوان یک‌صفحه‌ای
+
+دامنه: `RELEASE_NOTES_0.28.0.md` و `TEST_REPORT_0.28.0.md`. انتشار: [v0.28.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.28.0). مرحلهٔ بعد: تأیید روی باکس واقعی (FarsiLand و ParsiFlix با ۱۰۸۰)؛ اصلاح جای Home بعد از «نمایش بیشتر»؛ استفادهٔ تازه از جمله‌های `SmartGreeting` (مالک فعلاً متن را حذف کرد، کد مانده است).
+
 ## 0.27.2/code76 — پخش زندهٔ پایدارتر
 
 دامنه: `RELEASE_NOTES_0.27.2.md` و `TEST_REPORT_0.27.2.md`؛ داده‌های ممیزی در `~/AminemaWork/live-audit-2026-12-07/`. انتشار: [v0.27.2](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.27.2). مرحلهٔ بعد: تأیید روی باکس واقعی (و درست بودن ساعت باکس). گروه GEM/MIFA کامل حذف شد (۲۵۳ مسیر). Persiana Sports 1–4 هنوز در فهرست است ولی منبعش خراب است.
