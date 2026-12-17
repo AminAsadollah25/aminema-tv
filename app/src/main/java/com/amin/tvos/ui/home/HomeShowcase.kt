@@ -264,6 +264,11 @@ internal fun HomeShowcase(
         modifier
             .fillMaxWidth()
             .height(SHOWCASE_HEIGHT)
+            // Its own solid ground. The art and the trailer fade out at their edges; without
+            // this, the page backdrop behind the list (the last focused card's poster) showed
+            // through those fades and lay over the slide's picture and trailer. Only the last
+            // strip fades, so the frame still runs into the rows without a hard line.
+            .background(Brush.verticalGradient(0f to PAGE, 0.86f to PAGE, 1f to PAGE.copy(alpha = 0f)))
             // A focused button asks the list to scroll it into view, which nudged the frame
             // up and cut off its top. Any such request is answered with the whole frame.
             .bringIntoViewResponder(wholeFrame)

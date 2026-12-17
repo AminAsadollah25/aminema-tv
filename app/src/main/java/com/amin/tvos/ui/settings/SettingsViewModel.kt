@@ -35,6 +35,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     val services: StateFlow<List<StreamingService>> = servicesRepo.services
 
+    /** Last catalogue sync per source; Settings derives account status from it (SourceAccess). */
+    val catalogSections: StateFlow<List<com.amin.tvos.data.model.CatalogSection>> =
+        tvApp.catalogRepository.sections
+    val refreshingSources: StateFlow<Set<String>> = tvApp.catalogRepository.refreshingServices
+
     val userAgentMode: StateFlow<UserAgentMode> = settingsRepo.userAgentMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserAgentMode.TV)
 

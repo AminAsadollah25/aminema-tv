@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -224,6 +225,76 @@ open class BrowserActivity : ComponentActivity() {
     private var currentDuration = 0L
     private var currentIsPlayable = false
 
+    // Remote shortcut for the site's own skip-intro / next-episode button (see PlayerAssist).
+    private var assistChip: PlayerAssistChip? = null
+    private var assistKeyConsumed = false
+    private var assistQuietUntil = 0L
+    private var assistShownAt = 0L
+    private var assistStartLeft = -1.0
+    private var assistAutoFiredFor: String? = null
+    private var assistEpisodeKey: String? = null
+    private val assistHandler = Handler(Looper.getMainLooper())
+    private val assistRunnable = object : Runnable {
+        override fun run() {
+            val chip = assistChip ?: return
+            val config = PlayerAssist.config(serviceId) ?: return
+            if (!::webView.isInitialized || isFinishing || isDestroyed) return
+            if (quickMenu.isShowing || mouseKeyboard.isShowing ||
+                playbackLoadingView.isShowing || System.currentTimeMillis() < assistQuietUntil) {
+                hideAssistChip()
+            } else {
+                webView.evaluateJavascript(PlayerAssist.probeScript(config)) { answer ->
+                    updateAssistChip(config, PlayerAssist.parse(answer))
+                }
+            }
+            assistHandler.postDelayed(this, 500L)
+        }
+    }
+
+    private fun hideAssistChip() {
+        assistChip?.hide()
+        assistShownAt = 0L
+        assistStartLeft = -1.0
+    }
+
+    private fun updateAssistChip(config: PlayerAssist.Config, probe: PlayerAssist.Probe?) {
+        val chip = assistChip ?: return
+        val action = PlayerAssist.decide(config, probe)
+        if (probe == null || action == null) {
+            hideAssistChip()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (assistShownAt == 0L || chip.action != action) {
+            assistShownAt = now
+            assistStartLeft = probe.left
+        }
+        // Seeking back while the chip is up restarts the countdown bar from there.
+        if (probe.left > assistStartLeft) assistStartLeft = probe.left
+        if (action == PlayerAssist.Action.NEXT_EPISODE) {
+            val key = PlayerAssist.episodeKey(webView.url, probe)
+            assistEpisodeKey = key
+            if (PlayerAssist.shouldAutoAdvance(probe, now - assistShownAt, assistAutoFiredFor == key)) {
+                assistAutoFiredFor = key
+                pressAssist(config, action, automatic = true)
+                return
+            }
+            chip.show(action, PlayerAssist.secondsUntilAuto(probe),
+                PlayerAssist.progress(assistStartLeft, probe.left))
+        } else {
+            chip.show(action, null, 0f)
+        }
+        chip.bringToFront()
+    }
+
+    private fun pressAssist(config: PlayerAssist.Config, action: PlayerAssist.Action, automatic: Boolean) {
+        hideAssistChip()
+        // One press, one click: no repeat until the page has had time to react.
+        assistQuietUntil = System.currentTimeMillis() + 5_000L
+        Log.i("AminPlayerAssist", "press service=$serviceId action=$action auto=$automatic")
+        webView.evaluateJavascript(PlayerAssist.clickScript(config, action), null)
+    }
+
     private val metadataHandler = Handler(Looper.getMainLooper())
     private val playbackAutomationHandler = Handler(Looper.getMainLooper())
     private val playbackStartupGate = FarsiLandStartupGate()
@@ -354,6 +425,19 @@ open class BrowserActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        if (PlayerAssist.config(serviceId) != null) {
+            val dp = resources.displayMetrics.density
+            assistChip = PlayerAssistChip(this).also { chip ->
+                root.addView(
+                    chip,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM or Gravity.RIGHT
+                    ).apply { setMargins((56 * dp).toInt(), 0, (56 * dp).toInt(), (120 * dp).toInt()) }
+                )
+            }
+        }
         val contentView = createLiveGuide()?.let { guide ->
             LivePreviewFrame(this, root, guide, ::restoreLiveGuideFocus).also { livePreviewFrame = it }
         } ?: root
@@ -3578,7 +3662,34 @@ open class BrowserActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN) mouseKeyboard.dismiss()
             return true
         }
+        if (handleAssistKey(event)) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * While the chip is showing, OK presses the site's own button instead of play/pause.
+     * The whole press (down, repeats, up) is kept from the page and from long-press fullscreen.
+     */
+    private fun handleAssistKey(event: KeyEvent): Boolean {
+        val isOk = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            event.keyCode == KeyEvent.KEYCODE_ENTER
+        if (!isOk) return false
+        if (assistKeyConsumed) {
+            if (event.action == KeyEvent.ACTION_UP) assistKeyConsumed = false
+            return true
+        }
+        val chip = assistChip ?: return false
+        val action = chip.action ?: return false
+        val config = PlayerAssist.config(serviceId) ?: return false
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ||
+            chip.visibility != View.VISIBLE || quickMenu.isShowing) return false
+        assistKeyConsumed = true
+        if (action == PlayerAssist.Action.NEXT_EPISODE) {
+            // Pressed sooner: the countdown must not fire again for this episode.
+            assistAutoFiredFor = assistEpisodeKey
+        }
+        pressAssist(config, action, automatic = false)
+        return true
     }
 
     private fun isKeyboardDismissKey(keyCode: Int): Boolean =
@@ -3635,6 +3746,8 @@ open class BrowserActivity : ComponentActivity() {
     override fun onPause() {
         publicLivePlayer?.setForeground(false)
         metadataHandler.removeCallbacks(metadataRunnable)
+        assistHandler.removeCallbacks(assistRunnable)
+        hideAssistChip()
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
                 "if(window.__aminReportActivePlayback)" +
@@ -3654,6 +3767,8 @@ open class BrowserActivity : ComponentActivity() {
         webView.onResume()
         metadataHandler.removeCallbacks(metadataRunnable)
         metadataHandler.postDelayed(metadataRunnable, 8_000L)
+        assistHandler.removeCallbacks(assistRunnable)
+        if (assistChip != null) assistHandler.postDelayed(assistRunnable, 3_000L)
         hideSystemUi()
     }
 
@@ -3666,6 +3781,7 @@ open class BrowserActivity : ComponentActivity() {
         disposePublicLivePlayer()
         metadataHandler.removeCallbacks(metadataRunnable)
         playbackAutomationHandler.removeCallbacksAndMessages(null)
+        assistHandler.removeCallbacksAndMessages(null)
         customView?.let { root.removeView(it) }
         customView = null
         webView.apply {

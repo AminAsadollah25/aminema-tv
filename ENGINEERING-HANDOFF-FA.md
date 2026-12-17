@@ -1,5 +1,14 @@
 # سند فنی مداوم Aminema
 
+## 0.32.0/code84 — `PlayerAssist`، `SourceAccess`/`AccountsScreen`، لودینگ
+
+- **`browser/PlayerAssist.kt`:** پیکربندی برای `parsiflix` (`skipIntroButton`، `nextEpisodeButton`) و `filmrooz` (`.jw-icon[aria-label="قسمت بعدی"]`، فقط ۴۵ ثانیهٔ آخر چون دکمه همیشه در نوار JW است). `BrowserActivity` هر ۵۰۰ms یک Probe کوتاه می‌فرستد (`skip|next|left|playing|duration`؛ بدون org.json چون در unit test mock نیست) و `PlayerAssistChip` (TextView غیرفوکوس، پایین راست، `LayerDrawable` با `ClipDrawable` برای نوار) را نشان می‌دهد. OK در `dispatchKeyEvent` → `handleAssistKey` کل فشار (down/repeat/up) را می‌گیرد و همان دکمهٔ سایت را `click()` می‌کند. خودکار: `AUTO_NEXT_LEFT_SECONDS = 15`، فقط وقتی پخش در جریان است، چیپ دست‌کم ۳ ثانیه دیده شده و برای این قسمت (`episodeKey` = URL + مدت) قبلاً فشرده نشده؛ پس جلو رفتن خودکار خود FilmRooz دوباره‌کاری نمی‌شود. رد تیتراژ هیچ‌وقت خودکار نیست. پارسی‌فلیکس: کارت خود سایت (`nextEpisodeOverlay`) با یک `<style>` تزریقی `opacity:0; pointer-events:none` می‌شود (اندازه می‌ماند تا Probe و click کار کنند). هیچ لینک ویدیو یا API خوانده نمی‌شود. تست: `PlayerAssistTest`.
+- **`browser/SourceAccess.kt`:** وضعیت هر منبع از `catalogRepository.sections` (`error` "Login required/expired" → خارج شده). `dueForRecheck` منبع‌های ورودی خارج‌شده را با فاصلهٔ ۹۰ ثانیه برمی‌گرداند؛ `MainActivity.onResume` → `scheduleLoginRecheck()` و `catalogSync.refresh(id)`. علت قبلی: FilmRooz فقط با تازه‌سازی دستی همگام می‌شد و بعد از ورود «Login required» می‌ماند. تست: `SourceAccessTest`.
+- **`ui/settings/AccountsScreen.kt`:** مسیر `accounts`؛ ردیف چهار منبع اصلی با دو برچسب (ورود/اتصال)، «ورود»/«مدیریت»، بررسی و حذف؛ «سایر سرویس‌ها» دوستونه؛ دیالوگ‌های افزودن و حذف از `SettingsScreen` به اینجا آمدند. `SettingsScreen` فقط یک کارت با `accessSummary`.
+- **`PlaybackLoadingView`:** چیدمان گوشه (`layoutPanel(corner = true)`) از اولین فریم؛ قبلاً کارت وسط تا رسیدن عکس می‌ماند و اگر عکس نمی‌رسید تا آخر. خطای عکس افقی → پوستر (`fallbackUrl`).
+- **`HomeShowcase`:** گرادیان `PAGE` پشت اسلاید تا ۸۶٪ ارتفاع تا پس‌زمینهٔ Home روی اسلاید نیفتد.
+- **امولاتور:** بعد از بالا آمدن از snapshot، DNS و ساعت امولاتور خراب بودند (همهٔ منبع‌ها «قطع»). راه‌حل: `-no-snapshot-load -dns-server 192.168.88.1,8.8.8.8`.
+
 ## 0.31.0/code83 — `LiveSearch`، صفحهٔ جستجوی یکپارچه
 
 - **`data/LiveSearch.kt`:** تطبیق محلی روی کش کاتالوگ (`sections`: all/movies/series/featured، یکتا با `canonicalContentUrl`) روی `title` و `sourceTitle`. `fold` همان تاکردن `CanonicalText` است ولی کلمه‌ها جدا می‌مانند (ZWNJ = فاصله). امتیاز: برابر ۱۰۰ > شروع ۹۰ > شروع همهٔ کلمه‌ها به ترتیب ۸۰ > شامل ۶۰ > شبیه ۳۵. «شبیه» = آخرین کلمهٔ تایپ‌شده با فاصلهٔ ویرایش ۱ (۲ از هفت حرف) نسبت به شروع یک کلمهٔ عنوان، **فقط از پنج حرف**؛ کمتر از آن «استخ» به «است/استاد» می‌خورد. حداقل پرسش `MIN_QUERY = 2`. تست: `LiveSearchTest`.

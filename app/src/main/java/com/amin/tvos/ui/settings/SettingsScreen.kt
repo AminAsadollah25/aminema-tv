@@ -14,13 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,11 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amin.tvos.BuildConfig
+import com.amin.tvos.browser.SourceAccess
 import com.amin.tvos.data.model.UserAgentMode
 import com.amin.tvos.ui.components.FocusableCard
 import com.amin.tvos.ui.home.UpdateBanner
@@ -49,14 +46,15 @@ import com.amin.tvos.ui.theme.AminShapes
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    /** Opens the separate Accounts page (login and connection status per source). */
+    onOpenAccounts: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val services by viewModel.services.collectAsState()
+    val catalogSections by viewModel.catalogSections.collectAsState()
     val uaMode by viewModel.userAgentMode.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var servicePendingRemoval by remember { mutableStateOf<com.amin.tvos.data.model.StreamingService?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
 
@@ -84,56 +82,22 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(28.dp))
 
-        // ---------- Manage services ----------
-        Text("مدیریت سرویس‌ها", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "سرویس‌های متصل به Aminema را اینجا مدیریت کنید.",
-            color = TextSecondary
-        )
-        Spacer(Modifier.height(12.dp))
-        services.forEach { service ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth(0.62f).padding(vertical = 6.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(service.name, style = MaterialTheme.typography.titleLarge)
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        LocalLayoutDirection provides LayoutDirection.Ltr
-                    ) {
-                        Text(
-                            service.url,
-                            modifier = Modifier.fillMaxWidth(),
-                            color = TextSecondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.End
-                        )
-                    }
-                }
-                FocusableCard(onClick = { servicePendingRemoval = service }) {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = "حذف ${service.name}",
-                        tint = CinemaRed,
-                        modifier = Modifier.padding(12.dp)
-                    )
+        // ---------- Accounts and services: one entry, the details live on their own page ----------
+        run {
+            FocusableCard(onClick = onOpenAccounts) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text("حساب‌ها و سرویس‌ها", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.width(18.dp))
+                    Text(accessSummary(services, catalogSections), color = TextSecondary)
+                    Spacer(Modifier.width(18.dp))
+                    Text("${persianCount(services.size)} سرویس", color = TextSecondary)
                 }
             }
+            Spacer(Modifier.height(28.dp))
         }
-        Spacer(Modifier.height(8.dp))
-        FocusableCard(onClick = { showAddDialog = true }) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("افزودن سرویس")
-            }
-        }
-
-        Spacer(Modifier.height(32.dp))
 
         // ---------- User Agent ----------
         Text("حالت مرورگر", style = MaterialTheme.typography.headlineMedium)
@@ -279,58 +243,6 @@ fun SettingsScreen(
         Spacer(Modifier.height(32.dp))
     }
 
-    if (showAddDialog) {
-        var name by remember { mutableStateOf("") }
-        var url by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("افزودن سرویس") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = name, onValueChange = { name = it },
-                        label = { Text("نام") }, singleLine = true
-                    )
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        LocalLayoutDirection provides LayoutDirection.Ltr
-                    ) {
-                        OutlinedTextField(
-                            value = url,
-                            onValueChange = { url = it },
-                            label = { Text("URL (https://…)") },
-                            singleLine = true
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(shape = AminShapes.Control, onClick = {
-                    viewModel.addService(name, url)
-                    showAddDialog = false
-                }) { Text("افزودن", color = CinemaRed) }
-            },
-            dismissButton = {
-                TextButton(shape = AminShapes.Control, onClick = { showAddDialog = false }) { Text("انصراف") }
-            }
-        )
-    }
-
-    servicePendingRemoval?.let { service ->
-        AlertDialog(
-            onDismissRequest = { servicePendingRemoval = null },
-            title = { Text("حذف ${service.name}؟") },
-            text = { Text("این سرویس از فهرست Aminema حذف می‌شود.") },
-            confirmButton = {
-                TextButton(shape = AminShapes.Control, onClick = {
-                    viewModel.removeService(service.id)
-                    servicePendingRemoval = null
-                }) { Text("حذف", color = CinemaRed) }
-            },
-            dismissButton = {
-                TextButton(shape = AminShapes.Control, onClick = { servicePendingRemoval = null }) { Text("انصراف") }
-            }
-        )
-    }
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },

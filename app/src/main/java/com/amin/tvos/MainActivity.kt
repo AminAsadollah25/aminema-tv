@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,6 +35,7 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import com.amin.tvos.browser.CatalogBootstrapPolicy
 import com.amin.tvos.browser.CatalogBackgroundSync
+import com.amin.tvos.browser.SourceAccess
 import com.amin.tvos.ui.home.HomeScreen
 import com.amin.tvos.ui.home.HomeViewModel
 import com.amin.tvos.ui.home.CatalogLibraryScreen
@@ -233,7 +235,20 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             composable("settings") {
-                                SettingsScreen(onBack = { navController.popBackStack() })
+                                SettingsScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenAccounts = { navController.navigate("accounts") }
+                                )
+                            }
+                            composable("accounts") {
+                                com.amin.tvos.ui.settings.AccountsScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onCheckSource = { serviceId -> catalogSync?.refresh(serviceId) },
+                                    onOpenSource = { service ->
+                                        startActivity(com.amin.tvos.browser.BrowserActivity.intent(
+                                            this@MainActivity, service.id, service.url))
+                                    }
+                                )
                             }
                             listOf("marvel", "marathon").forEach { route ->
                                 composable(route) {
@@ -301,9 +316,42 @@ class MainActivity : ComponentActivity() {
         if (catalogSync == null) {
             catalogSync = CatalogBackgroundSync(this, application as AminTvApp)
         }
+        scheduleLoginRecheck()
+    }
+
+    /** When each signed-out source was last re-checked on return (see [SourceAccess]). */
+    private val loginRecheckAt = mutableMapOf<String, Long>()
+    private val loginRecheckHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val loginRecheck = Runnable {
+        if (introVisible || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Runnable
+        val app = application as AminTvApp
+        val sync = catalogSync ?: return@Runnable
+        val now = System.currentTimeMillis()
+        val due = SourceAccess.dueForRecheck(
+            sections = app.catalogRepository.sections.value,
+            configuredIds = app.servicesRepository.services.value.map { it.id }.toSet(),
+            lastAttempt = loginRecheckAt,
+            now = now
+        ).filterNot { it in app.catalogRepository.refreshingServices.value }
+        due.forEach { id ->
+            loginRecheckAt[id] = now
+            Log.d("AminSourceAccess", "recheck service=$id")
+            sync.refresh(id)
+        }
+    }
+
+    /**
+     * Coming back from a site (typically its login page) re-syncs the sources last seen signed
+     * out, so a fresh login fills Home without pressing refresh. Delayed past the first frame so
+     * Home's own startup work runs first.
+     */
+    private fun scheduleLoginRecheck() {
+        loginRecheckHandler.removeCallbacks(loginRecheck)
+        loginRecheckHandler.postDelayed(loginRecheck, CatalogBootstrapPolicy.QUIET_DELAY_MS * 2)
     }
 
     override fun onPause() {
+        loginRecheckHandler.removeCallbacks(loginRecheck)
         parsiBootstrapLaunched = false
         catalogSync?.destroy()
         catalogSync = null

@@ -24,9 +24,11 @@ import coil.imageLoader
  * Covers the unavoidable website detail-page bootstrap while Aminema follows
  * the site's own normal Continue/Play action. It never reads media requests.
  *
- * With artwork, the title's landscape picture fills the screen and drifts slowly (a held
- * zoom that pans and breathes), and the popcorn mascot with its lines sits in the lower
- * right corner, out of the picture's way. Without artwork the old centred card is kept.
+ * The popcorn mascot with its lines always sits in the lower right corner. The title's
+ * landscape picture fades in behind it as soon as it loads and drifts slowly (a held zoom
+ * that pans and breathes). If the wide picture fails, the poster is tried; with no picture
+ * at all the dark backdrop stays, but the layout is the same, so the old centred card
+ * never shows (it used to until the picture arrived, and for good when it did not).
  */
 class PlaybackLoadingView(context: Context) : FrameLayout(context) {
     private var shownArtUrl = ""
@@ -106,7 +108,7 @@ class PlaybackLoadingView(context: Context) : FrameLayout(context) {
         panel.addView(texts)
         panel.addView(spinner)
         addView(panel)
-        layoutPanel(corner = false)
+        layoutPanel(corner = true)
     }
 
     /** Corner layout over artwork; the original centred card when there is nothing to show. */
@@ -156,7 +158,7 @@ class PlaybackLoadingView(context: Context) : FrameLayout(context) {
         posterUrl: String = "",
         pageUrl: String = ""
     ) {
-        showArtwork(backdropUrl.ifBlank { posterUrl }, pageUrl)
+        showArtwork(backdropUrl.ifBlank { posterUrl }, pageUrl, fallbackUrl = posterUrl)
         title.text = if (!episodeLabel.isNullOrBlank()) {
             if (titleText.isNotBlank()) "«$titleText» · $episodeLabel"
             else "در حال آماده‌سازی $episodeLabel…"
@@ -186,28 +188,30 @@ class PlaybackLoadingView(context: Context) : FrameLayout(context) {
         if (visibility == View.VISIBLE && url.isNotBlank()) showArtwork(url, pageUrl)
     }
 
-    private fun showArtwork(artUrl: String, pageUrl: String) {
-        if (artUrl.isNotBlank() && artUrl != shownArtUrl) {
-            shownArtUrl = artUrl
-            context.imageLoader.enqueue(
-                posterRequest(context, artUrl, pageUrl.ifBlank { artUrl })
-                    .size(1600, 900)
-                    .target(onSuccess = { drawable ->
+    private fun showArtwork(artUrl: String, pageUrl: String, fallbackUrl: String = "") {
+        if (artUrl.isBlank() || artUrl == shownArtUrl) return
+        shownArtUrl = artUrl
+        context.imageLoader.enqueue(
+            posterRequest(context, artUrl, pageUrl.ifBlank { artUrl })
+                .size(1600, 900)
+                .target(
+                    onSuccess = { drawable ->
                         if (artUrl != shownArtUrl) return@target
                         val first = artwork.visibility != View.VISIBLE
                         artwork.setImageDrawable(drawable)
                         artwork.visibility = View.VISIBLE
-                        layoutPanel(corner = true)
                         artwork.alpha = 0f
                         artwork.animate().alpha(1f).setDuration(if (first) 700L else 450L).start()
-                    })
-                    .build()
-            )
-        } else if (artUrl.isBlank() && shownArtUrl.isBlank()) {
-            artwork.setImageDrawable(null)
-            artwork.visibility = View.GONE
-            layoutPanel(corner = false)
-        }
+                    },
+                    onError = {
+                        if (artUrl != shownArtUrl) return@target
+                        if (fallbackUrl.isNotBlank() && fallbackUrl != artUrl) {
+                            showArtwork(fallbackUrl, pageUrl)
+                        }
+                    }
+                )
+                .build()
+        )
     }
 
     /**
