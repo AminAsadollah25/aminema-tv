@@ -428,6 +428,9 @@ open class BrowserActivity : ComponentActivity() {
         if (PlayerAssist.config(serviceId) != null) {
             val dp = resources.displayMetrics.density
             assistChip = PlayerAssistChip(this).also { chip ->
+                // A mouse click must land on the chip, not fall through to the
+                // player below (a click there toggles pause on FilmRooz).
+                chip.setOnClickListener { pressAssistByUser() }
                 root.addView(
                     chip,
                     FrameLayout.LayoutParams(
@@ -3679,11 +3682,19 @@ open class BrowserActivity : ComponentActivity() {
             return true
         }
         val chip = assistChip ?: return false
-        val action = chip.action ?: return false
-        val config = PlayerAssist.config(serviceId) ?: return false
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 ||
             chip.visibility != View.VISIBLE || quickMenu.isShowing) return false
+        if (!pressAssistByUser()) return false
         assistKeyConsumed = true
+        return true
+    }
+
+    /** OK on the remote or a mouse click on the chip. Returns false when nothing was pressed. */
+    private fun pressAssistByUser(): Boolean {
+        val chip = assistChip ?: return false
+        val action = chip.action ?: return false
+        val config = PlayerAssist.config(serviceId) ?: return false
+        if (chip.visibility != View.VISIBLE) return false
         if (action == PlayerAssist.Action.NEXT_EPISODE) {
             // Pressed sooner: the countdown must not fire again for this episode.
             assistAutoFiredFor = assistEpisodeKey

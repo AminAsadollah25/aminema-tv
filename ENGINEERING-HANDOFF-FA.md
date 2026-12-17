@@ -1,5 +1,10 @@
 # سند فنی مداوم Aminema
 
+## 0.32.1/code85 — کلیک موس روی `PlayerAssistChip`
+
+- چیپ قبلاً کلیک نمی‌گرفت و کلیک موس به `WebView` می‌رسید (JW Player فیلم روز با کلیک روی ویدیو پاز/پخش می‌کند). حالا `isClickable = true` و `setOnClickListener { pressAssistByUser() }`. `pressAssistByUser()` مسیر مشترک OK و کلیک است: `assistAutoFiredFor = assistEpisodeKey` برای قسمت بعد، بعد `pressAssist(..., automatic = false)`. `handleAssistKey` فقط فیلتر کلید و نگه داشتن کل فشار را انجام می‌دهد.
+- `SheydaMetadataLoader.HOST` هنوز `www.sheyda.com` است که DNS ندارد؛ سایت فعال `www.sheyda.ir` است (جزئیات در `IDEA_BACKLOG.md`). تغییر نکرده.
+
 ## 0.32.0/code84 — `PlayerAssist`، `SourceAccess`/`AccountsScreen`، لودینگ
 
 - **`browser/PlayerAssist.kt`:** پیکربندی برای `parsiflix` (`skipIntroButton`، `nextEpisodeButton`) و `filmrooz` (`.jw-icon[aria-label="قسمت بعدی"]`، فقط ۴۵ ثانیهٔ آخر چون دکمه همیشه در نوار JW است). `BrowserActivity` هر ۵۰۰ms یک Probe کوتاه می‌فرستد (`skip|next|left|playing|duration`؛ بدون org.json چون در unit test mock نیست) و `PlayerAssistChip` (TextView غیرفوکوس، پایین راست، `LayerDrawable` با `ClipDrawable` برای نوار) را نشان می‌دهد. OK در `dispatchKeyEvent` → `handleAssistKey` کل فشار (down/repeat/up) را می‌گیرد و همان دکمهٔ سایت را `click()` می‌کند. خودکار: `AUTO_NEXT_LEFT_SECONDS = 15`، فقط وقتی پخش در جریان است، چیپ دست‌کم ۳ ثانیه دیده شده و برای این قسمت (`episodeKey` = URL + مدت) قبلاً فشرده نشده؛ پس جلو رفتن خودکار خود FilmRooz دوباره‌کاری نمی‌شود. رد تیتراژ هیچ‌وقت خودکار نیست. پارسی‌فلیکس: کارت خود سایت (`nextEpisodeOverlay`) با یک `<style>` تزریقی `opacity:0; pointer-events:none` می‌شود (اندازه می‌ماند تا Probe و click کار کنند). هیچ لینک ویدیو یا API خوانده نمی‌شود. تست: `PlayerAssistTest`.

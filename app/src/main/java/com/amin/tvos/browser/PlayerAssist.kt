@@ -198,6 +198,8 @@ internal class PlayerAssistChip(context: Context) : TextView(context) {
         background = LayerDrawable(arrayOf(base, fill))
         textDirection = TEXT_DIRECTION_RTL
         isFocusable = false
+        // Clickable so a mouse click is consumed here instead of reaching the page.
+        isClickable = true
         visibility = GONE
         elevation = 12 * dp
     }
