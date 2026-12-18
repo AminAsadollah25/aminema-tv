@@ -66,6 +66,12 @@ object PlayerAssist {
             skipSelector = null,
             nextSelector = ".jw-icon[aria-label=\"قسمت بعدی\"]",
             nextWithinLastSeconds = 45
+        ),
+        // Only the watch overlay; the library also contains links labelled "قسمت بعدی".
+        "mymoviz" to Config(
+            skipSelector = null,
+            nextSelector = "button.mv-watch__nextep:enabled:not([aria-disabled=true])",
+            nextWithinLastSeconds = 45
         )
     )
 
@@ -144,6 +150,22 @@ object PlayerAssist {
         if (span <= 0.0 || left < 0) return 1f
         return (1.0 - (left - AUTO_NEXT_LEFT_SECONDS) / span).toFloat().coerceIn(0f, 1f)
     }
+
+    // Only assist after a verified transition, never replay the old closing credits.
+    fun needsStart(previous: String, url: String?, probe: Probe): Boolean =
+        !probe.playing && probe.duration > 0 && probe.left > 60 &&
+            episodeKey(url, probe) != previous
+
+    fun startScript() = """
+        (function(){
+          var v=document.querySelector('.jwplayer video');
+          if(!v || !v.paused || v.ended || v.error || document.hidden ||
+             !isFinite(v.duration) || v.duration-v.currentTime<=60) return;
+          var root=v.closest('.jwplayer');
+          var p=typeof jwplayer==='function' && jwplayer(root.id);
+          if(p && p.getState && ['paused','idle'].indexOf(p.getState())>=0) p.play(true);
+        })();
+    """.trimIndent()
 
     /** Identifies one episode so the automatic press happens once for it. */
     fun episodeKey(url: String?, probe: Probe): String =

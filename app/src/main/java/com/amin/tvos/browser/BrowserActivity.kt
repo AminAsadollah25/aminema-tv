@@ -233,6 +233,8 @@ open class BrowserActivity : ComponentActivity() {
     private var assistStartLeft = -1.0
     private var assistAutoFiredFor: String? = null
     private var assistEpisodeKey: String? = null
+    private var pendingNextStart: String? = null
+    private var nextStartDeadline = 0L
     private val assistHandler = Handler(Looper.getMainLooper())
     private val assistRunnable = object : Runnable {
         override fun run() {
@@ -258,6 +260,17 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     private fun updateAssistChip(config: PlayerAssist.Config, probe: PlayerAssist.Probe?) {
+        pendingNextStart?.let { previous ->
+            if (android.os.SystemClock.elapsedRealtime() > nextStartDeadline) {
+                pendingNextStart = null
+            } else if (probe != null && probe.duration > 0 && probe.left > 60 &&
+                PlayerAssist.episodeKey(webView.url, probe) != previous) {
+                pendingNextStart = null
+                if (PlayerAssist.needsStart(previous, webView.url, probe)) {
+                    webView.evaluateJavascript(PlayerAssist.startScript(), null)
+                }
+            }
+        }
         val chip = assistChip ?: return
         val action = PlayerAssist.decide(config, probe)
         if (probe == null || action == null) {
@@ -292,6 +305,11 @@ open class BrowserActivity : ComponentActivity() {
         // One press, one click: no repeat until the page has had time to react.
         assistQuietUntil = System.currentTimeMillis() + 5_000L
         Log.i("AminPlayerAssist", "press service=$serviceId action=$action auto=$automatic")
+        if ((serviceId == "filmrooz" || serviceId == "mymoviz") &&
+            action == PlayerAssist.Action.NEXT_EPISODE) {
+            pendingNextStart = assistEpisodeKey
+            nextStartDeadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+        }
         webView.evaluateJavascript(PlayerAssist.clickScript(config, action), null)
     }
 
@@ -3656,8 +3674,14 @@ open class BrowserActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) pendingNextStart = null
+        return super.dispatchTouchEvent(ev)
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pendingNextStart = null
         if (
             isKeyboardDismissKey(event.keyCode) &&
             mouseKeyboard.isShowing
@@ -3755,6 +3779,7 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pendingNextStart = null
         publicLivePlayer?.setForeground(false)
         metadataHandler.removeCallbacks(metadataRunnable)
         assistHandler.removeCallbacks(assistRunnable)

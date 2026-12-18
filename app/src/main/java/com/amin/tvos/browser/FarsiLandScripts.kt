@@ -142,7 +142,7 @@ object FarsiLandScripts {
             var go=document.querySelector('.fakeplayer a[onclick]');
             if(visible(go) && !window.__aminEntryClicked){window.__aminEntryClicked=true;go.click();return JSON.stringify({state:'opening'});}
           }
-          if((location.hostname.replace(/^www\./,'')==='farsiplex.com' && /^\/season\/?$/.test(location.pathname) && location.search) || location.hostname.replace(/^www\./,'')==='farsiland.buzz'){
+          if((location.hostname.replace(/^www\./,'')==='farsiplex.com' && /^\/(season|episode)\/?$/.test(location.pathname) && location.search) || location.hostname.replace(/^www\./,'')==='farsiland.buzz'){
             var choices=$entryQualityNodes;
             return JSON.stringify({state:'quality',labels:choices.map(function(a){return a.textContent.trim().slice(0,60);})});
           }

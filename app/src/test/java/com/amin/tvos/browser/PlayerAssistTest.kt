@@ -9,6 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerAssistTest {
+    @Test fun startOnlyNewPausedEpisode() {
+        val previous = PlayerAssist.episodeKey("one", probe(left = 25.0))
+        val paused = probe(left = 2999.0, playing = false)
+        assertFalse(PlayerAssist.needsStart(previous, "one", paused))
+        assertFalse(PlayerAssist.needsStart(previous, "two", paused.copy(left = 20.0)))
+        assertFalse(PlayerAssist.needsStart(previous, "two", paused.copy(playing = true)))
+        assertTrue(PlayerAssist.needsStart(previous, "two", paused))
+        assertTrue(PlayerAssist.needsStart(previous, "one", paused.copy(duration = 3100.0)))
+    }
 
     private val parsi = PlayerAssist.config("parsiflix")!!
     private val filmrooz = PlayerAssist.config("filmrooz")!!
@@ -41,6 +50,17 @@ class PlayerAssistTest {
         assertEquals(Action.NEXT_EPISODE, PlayerAssist.decide(filmrooz, probe(next = true, left = 40.0)))
         assertNull(PlayerAssist.decide(filmrooz, probe(next = true, left = -1.0)))
         assertNull(PlayerAssist.config("farsiland"))
+    }
+
+    @Test
+    fun myMovizRequiresPlayerNextAndUsesTheClosingWindow() {
+        val config = requireNotNull(PlayerAssist.config("mymoviz"))
+        val closing = probe(next = true, left = 45.0)
+        assertNull(PlayerAssist.decide(config, closing.copy(left = 45.1)))
+        assertNull(PlayerAssist.decide(config, closing.copy(next = false)))
+        assertEquals(Action.NEXT_EPISODE, PlayerAssist.decide(config, closing))
+        assertEquals(30, PlayerAssist.secondsUntilAuto(closing))
+        assertTrue(PlayerAssist.clickScript(config, Action.NEXT_EPISODE).contains("button.mv-watch__nextep:enabled"))
     }
 
     @Test

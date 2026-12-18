@@ -147,7 +147,14 @@ class FarsiLandActivity:ComponentActivity() {
             override fun onReceivedError(view:WebView,request:WebResourceRequest,e:WebResourceError){
                 if(request.isForMainFrame)fail("اتصال به سایت برقرار نشد؛ اینترنت و DNS دستگاه را بررسی کن.")
             }
-            override fun onReceivedSslError(view:WebView,h:SslErrorHandler,e:SslError){h.cancel();fail("گواهی اتصال امن سایت معتبر نیست.")}
+            override fun onReceivedSslError(view:WebView,h:SslErrorHandler,e:SslError){
+                // Always reject invalid TLS. A failed third-party resource must not
+                // tear down an otherwise working player. Main-frame errors also
+                // reach onReceivedError if the navigation has not committed yet.
+                val mainPage = e.url == view.url
+                h.cancel()
+                if (mainPage) fail("گواهی اتصال امن سایت معتبر نیست.")
+            }
         }
         web.webChromeClient=object:WebChromeClient(){
             override fun onPermissionRequest(request:PermissionRequest){request.deny()}

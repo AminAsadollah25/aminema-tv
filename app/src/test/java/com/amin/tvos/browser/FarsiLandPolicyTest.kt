@@ -42,6 +42,9 @@ class FarsiLandPolicyTest {
     @Test fun exactHttpsProviderBoundaries(){
         assertTrue(FarsiLandPolicy.allowedPage("https://farsiland.com/movies/khabnama/"))
         assertTrue(FarsiLandPolicy.allowedPage("https://farsiplex.com/season/?id=opaque"))
+        assertTrue(FarsiLandPolicy.isPlayablePage("https://farsiplex.com/episode/?id=opaque"))
+        assertFalse(FarsiLandPolicy.isPlayablePage("https://farsiplex.com/episode/"))
+        assertFalse(FarsiLandPolicy.isPlayablePage("https://other.example/episode/?id=opaque"))
         assertTrue(FarsiLandPolicy.allowedPage("https://farsiplex.com/smart-play"))
         listOf("http://farsiland.com/","https://farsiland.com.evil.test/","https://evilfarsiland.com/",
             "https://farsiland.com@evil.test/","https://a:f@farsiland.com/","https://farsiland.com:8443/",

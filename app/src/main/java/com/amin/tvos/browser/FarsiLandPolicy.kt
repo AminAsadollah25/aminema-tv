@@ -38,6 +38,8 @@ object FarsiLandPolicy {
     fun isPlayablePage(url:String):Boolean = allowedPage(url) && runCatching {
         val path=URI(url).path.orEmpty()
         Regex("^/(movies|episodes|movie|episode)/[^/]+/?$").matches(path) ||
+            (path.trimEnd('/') == "/episode" && !URI(url).rawQuery.isNullOrBlank() &&
+                URI(url).host.lowercase() in setOf("farsiplex.com","www.farsiplex.com")) ||
             path.trimEnd('/') in setOf("/season","/smart-play") ||
             (URI(url).host.lowercase() in setOf("farsiplex.com","www.farsiplex.com") && path.startsWith("/play-"))
     }.getOrDefault(false)
