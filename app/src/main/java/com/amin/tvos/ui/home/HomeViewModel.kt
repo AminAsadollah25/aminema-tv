@@ -66,6 +66,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val titleMetadata: StateFlow<Map<String, com.amin.tvos.data.model.TitleMetadata>> =
         catalogRepo.titleMetadata
 
+    private val newEpisodesRepo = tvApp.newEpisodesRepository
+    val newEpisodes: StateFlow<List<com.amin.tvos.data.NewEpisode>> = newEpisodesRepo.episodes
+
+    fun refreshNewEpisodes(force: Boolean = false) = viewModelScope.launch {
+        newEpisodesRepo.load()
+        // Home's own first reads and pictures come first.
+        if (!force) delay(NEW_EPISODES_DELAY_MS)
+        val names = catalogRepo.section(IRANIAN_SERVICE_ID)?.let { it.series + it.all }.orEmpty()
+            .filter { it.kind == CatalogKind.SERIES && it.title.any { c -> c in '\u0600'..'\u06ff' } }
+            .associate { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) to it.title }
+        newEpisodesRepo.refresh(names, force)
+    }
+
     fun section(serviceId: String): CatalogSection? =
         catalogSections.value.firstOrNull { it.serviceId == serviceId }
 
@@ -123,7 +136,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .combine(servicesRepo.services) { sessions, configuredServices ->
                 libraryRepo.continueWatching(sessions).map { session ->
                     session.copy(
-                        serviceName = configuredServices.firstOrNull {
+                        // Its configured name is "Iranian films", which is wrong under a series.
+                        serviceName = if (session.serviceId == IRANIAN_SERVICE_ID) "فارسی‌لند" else configuredServices.firstOrNull {
                             it.id == session.serviceId
                         }?.name ?: session.serviceName
                     )
@@ -139,7 +153,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val mySeries: StateFlow<List<PlaybackSession>> =
         libraryRepo.playbackSessions
             .combine(servicesRepo.services) { sessions, configuredServices ->
-                sessions.asSequence()
+                com.amin.tvos.data.FollowedSeries.merge(sessions).asSequence()
                     .filter { session ->
                         catalogKindFromUrl(session.contentUrl) == CatalogKind.SERIES
                     }
@@ -147,7 +161,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     .sortedByDescending { it.lastPlayed }
                     .map { session ->
                         session.copy(
-                            serviceName = configuredServices.firstOrNull {
+                            // Its configured name is "Iranian films", which is wrong under a series.
+                        serviceName = if (session.serviceId == IRANIAN_SERVICE_ID) "فارسی‌لند" else configuredServices.firstOrNull {
                                 it.id == session.serviceId
                             }?.name ?: session.serviceName
                         )
@@ -255,6 +270,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() {
+        refreshNewEpisodes()
         // init and the first ON_RESUME can arrive together. Share that read rather than
         // decoding the entire catalogue twice before Home has even drawn.
         if (refreshJob?.isActive == true) return
@@ -349,6 +365,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val UPDATE_CHECK_DELAY_MS = 6_000L
+        private const val NEW_EPISODES_DELAY_MS = 4_000L
         /** Internal adapter ids; Home only ever shows «ایرانی» and «خارجی». */
         const val IRANIAN_SERVICE_ID = "farsiland"
         const val INTERNATIONAL_SERVICE_ID = "filmrooz"

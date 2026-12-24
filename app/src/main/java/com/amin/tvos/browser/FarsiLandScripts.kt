@@ -59,6 +59,11 @@ object FarsiLandScripts {
         require(label in setOf("480","720","1080"))
         return """(function(){if(!/^(www\.)?farsiplex\.com$/.test(location.hostname)||!/^\/play-[a-z-]+\/?$/.test(location.pathname)||window.__aminUserPaused||(window.__aminImaFilter&&window.__aminImaFilter.suspended)||/Unlock more content|Take action to continue accessing/i.test(document.body?document.body.innerText:''))return;var b=Array.from(document.querySelectorAll('.plyr button[data-plyr="quality"]')).find(function(e){return e.value==='$label'&&e.getAttribute('aria-checked')!=='true';});if(b)b.click();})()"""
     }
+    /** Continue where the viewer stopped: an ordinary seek of the visible player. */
+    fun resumeAt(seconds:Double):String {
+        require(seconds.isFinite() && seconds>=0)
+        return """(function(){var v=document.querySelector('#player video,video#player')||document.querySelector('.jwplayer video,.plyr video');if(!v||v.readyState<1||!isFinite(v.duration)||$seconds>=v.duration)return false;v.currentTime=$seconds;return true;})()"""
+    }
     /** Retry a stuck ordinary seek slightly earlier, never skip unseen content forward. */
     val retryStalledSeek = """
         (function(){
@@ -117,7 +122,7 @@ object FarsiLandScripts {
             if((v.readyState>=2 && (v.currentTime>0 || window.__aminEverPlayed)) || (userPaused && v.paused)){
               window.__aminEverPlayed=window.__aminEverPlayed || v.currentTime>0;
               ${PlaybackFrameSignal.script}
-              return JSON.stringify({state:v.paused?'paused':'playing',paused:v.paused,time:v.currentTime,ready:v.readyState,userPaused:!!window.__aminUserPaused,framePresented:aminemaFramePresented(v)});
+              return JSON.stringify({state:v.paused?'paused':'playing',paused:v.paused,time:v.currentTime,duration:isFinite(v.duration)?v.duration:0,ready:v.readyState,userPaused:!!window.__aminUserPaused,framePresented:aminemaFramePresented(v)});
             }
             var play=document.querySelector('.jw-icon-playback,.plyr__control[data-plyr="play"],button[aria-label="Play"]');
             if(!userPaused && !window.__aminEverPlayed && v.paused && visible(play) && !window.__aminPlayClicked){window.__aminPlayClicked=true;play.click();}

@@ -132,7 +132,12 @@ class SpotlightActivity : ComponentActivity() {
                             },
                             onUnavailable = providerPage?.let { page -> { openSeriesSource(item, page) } },
                             onRetry = { startEpisodeLoad(item) },
-                            failureLabel = "تلاش دوباره"
+                            failureLabel = "تلاش دوباره",
+                            resumeAction = if (item.primaryAction != SpotlightAction.CONTINUE) "" else
+                                item.episodeAction.ifBlank {
+                                    item.browserStartUrl.takeIf(com.amin.tvos.browser.FarsiLandPolicy::isEpisode).orEmpty()
+                                },
+                            onResume = { openBrowser(item) }
                         )
                     } else null,
                     episodeNavigatorContent = { focusRequest, onShowDetails ->

@@ -82,6 +82,13 @@ internal fun nextEpisodeToWatch(seasons: List<Season>): Pair<Season, Episode>? {
     return flat.getOrNull(lastWatched + 1) ?: flat.getOrNull(lastWatched) ?: flat.firstOrNull()
 }
 
+internal fun episodeByAction(seasons: List<Season>, action: String): Pair<Season, Episode>? {
+    val wanted = action.trimEnd('/').ifBlank { return null }
+    return seasons.firstNotNullOfOrNull { season ->
+        season.episodes.firstOrNull { it.actionPayload.trimEnd('/') == wanted }?.let { season to it }
+    }
+}
+
 /**
  * Series actions for the Hero: one play button for the chosen episode and one compact
  * «فصل · قسمت» pill that opens an upward dropdown (seasons beside episodes). Everything
@@ -98,7 +105,10 @@ internal fun SeriesHeroActions(
     onPlay: (Episode, Season, SeriesEdition) -> Unit,
     onUnavailable: (() -> Unit)?,
     onRetry: () -> Unit,
-    failureLabel: String
+    failureLabel: String,
+    /** The unfinished episode (its action or page); it is offered first and continues where it stopped. */
+    resumeAction: String = "",
+    onResume: () -> Unit = {}
 ) {
     val available = remember(editions) {
         editions.filter { edition -> edition.seasons.any { it.episodes.isNotEmpty() } }
@@ -109,7 +119,8 @@ internal fun SeriesHeroActions(
     val edition = available.firstOrNull { it.id == editionId }
         ?: available.firstOrNull { it.isDefault } ?: available.firstOrNull()
     val seasons = remember(edition) { edition?.seasons.orEmpty().filter { it.episodes.isNotEmpty() } }
-    val fallback = remember(seasons) { nextEpisodeToWatch(seasons) }
+    val unfinished = remember(seasons, resumeAction) { episodeByAction(seasons, resumeAction) }
+    val fallback = remember(seasons, unfinished) { unfinished ?: nextEpisodeToWatch(seasons) }
     val season = seasons.firstOrNull { it.id == seasonId } ?: fallback?.first
     val episode = season?.episodes?.firstOrNull { it.id == episodeId }
         ?: fallback?.second?.takeIf { fallback.first == season } ?: season?.episodes?.firstOrNull()
@@ -137,51 +148,55 @@ internal fun SeriesHeroActions(
         val chosen = edition ?: return
         seasonId = inSeason.id
         episodeId = target.id
-        if (target.isAvailableOnline) onPlay(target, inSeason, chosen) else onUnavailable?.invoke()
+        if (unfinished?.second == target && unfinished.first == inSeason) onResume()
+        else if (target.isAvailableOnline) onPlay(target, inSeason, chosen) else onUnavailable?.invoke()
     }
 
-    when {
-        isLoading -> SpotlightButton(
-            text = "آماده‌سازی قسمت‌ها…",
-            icon = { CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp) },
-            primary = true,
-            modifier = modifier,
-            onClick = {}
-        )
-        edition == null || season == null || episode == null -> SpotlightButton(
-            text = if (onUnavailable != null) "باز کردن در منبع" else failureLabel,
-            icon = { Icon(Icons.Filled.Refresh, null, Modifier.size(24.dp)) },
-            primary = true,
-            modifier = modifier,
-            onClick = onUnavailable ?: onRetry
-        )
-        else -> {
-            SpotlightButton(
-                text = "پخش " + episode.title.persianDigits(),
-                icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp)) },
-                primary = true,
-                modifier = modifier.widthIn(max = 250.dp),
-                onClick = { play(episode, season) }
-            )
-            Box {
-                SpotlightButton(
-                    text = if (seasons.size > 1) labSeasonLabel(season) + "  ·  " + episode.title.persianDigits()
-                    else episode.title.persianDigits(),
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(22.dp)) },
-                    trailing = { Icon(Icons.Filled.KeyboardArrowUp, null, Modifier.size(22.dp)) },
-                    modifier = Modifier.focusRequester(pillFocus),
-                    onClick = { open = true }
-                )
-                if (open) EpisodeDropdown(
-                    editions = available,
-                    edition = edition,
-                    seasons = seasons,
-                    current = season to episode,
-                    onEdition = { editionId = it.id; seasonId = ""; episodeId = "" },
-                    onPick = { picked, inSeason -> open = false; play(picked, inSeason) },
-                    onDismiss = { open = false }
-                )
+    // One button through every phase. Separate buttons for "loading" and "play" took the focus
+    // away when the list arrived, and it landed on Back: OK then left the page.
+    val ready = !isLoading && edition != null && season != null && episode != null
+    SpotlightButton(
+        text = when {
+            isLoading -> "آماده‌سازی قسمت‌ها…"
+            season == null || episode == null -> if (onUnavailable != null) "باز کردن در منبع" else failureLabel
+            else -> (if (unfinished?.second == episode) "ادامهٔ " else "پخش ") + episode.title.persianDigits()
+        },
+        icon = {
+            when {
+                isLoading -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                ready -> Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
+                else -> Icon(Icons.Filled.Refresh, null, Modifier.size(24.dp))
             }
+        },
+        primary = true,
+        modifier = modifier.widthIn(max = 250.dp),
+        onClick = {
+            when {
+                isLoading -> Unit
+                season == null || episode == null -> (onUnavailable ?: onRetry)()
+                else -> play(episode, season)
+            }
+        }
+    )
+    if (ready && edition != null && season != null && episode != null) {
+        Box {
+            SpotlightButton(
+                text = if (seasons.size > 1) labSeasonLabel(season) + "  ·  " + episode.title.persianDigits()
+                else episode.title.persianDigits(),
+                icon = { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(22.dp)) },
+                trailing = { Icon(Icons.Filled.KeyboardArrowUp, null, Modifier.size(22.dp)) },
+                modifier = Modifier.focusRequester(pillFocus),
+                onClick = { open = true }
+            )
+            if (open) EpisodeDropdown(
+                editions = available,
+                edition = edition,
+                seasons = seasons,
+                current = season to episode,
+                onEdition = { editionId = it.id; seasonId = ""; episodeId = "" },
+                onPick = { picked, inSeason -> open = false; play(picked, inSeason) },
+                onDismiss = { open = false }
+            )
         }
     }
 }

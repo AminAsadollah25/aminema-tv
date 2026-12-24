@@ -57,6 +57,10 @@ class FarsiLandActivity:ComponentActivity() {
     private var customCallback:WebChromeClient.CustomViewCallback?=null
     private var seed=""
     private var live=false
+    private var resume=FarsiLandResume(0L)
+    /** The title or episode page being played; blank once the viewer moves to another one on the site. */
+    private var recordPage=""
+    private var playerPath=""
     private var resolutionJob:Job?=null
     private var resolutionEpoch=0L
     private var resolving=false
@@ -88,6 +92,13 @@ class FarsiLandActivity:ComponentActivity() {
         if(seed.trimEnd('/')=="https://farsiland.com")seed="https://farsiland.com/home"
         live=intent.getBooleanExtra("live_theater_mode",false)
         if(!FarsiLandPolicy.allowedPage(seed)){finish();return}
+        val library=(application as com.amin.tvos.AminTvApp).libraryRepository
+        if(!live && FarsiPlexPublicPages.isSource(seed)){
+            recordPage=seed
+            val saved=library.playbackSessions.value.firstOrNull {it.serviceId==FarsiLandPolicy.ID && it.playbackUrl.trimEnd('/')==seed.trimEnd('/')}
+                ?.takeIf {it.duration<=0L || it.resumePosition<it.duration*FarsiLandResume.FINISHED}
+            resume=FarsiLandResume(saved?.resumePosition ?: intent.getLongExtra("resume_position",0L))
+        }
         root=FrameLayout(this).apply {setBackgroundColor(Color.BLACK)}
         web=KeyboardSafeWebView(this).apply {
             setBackgroundColor(Color.BLACK);isFocusable=true;isFocusableInTouchMode=true
@@ -128,6 +139,7 @@ class FarsiLandActivity:ComponentActivity() {
                     activeWrapperPath=runCatching { java.net.URI(url).path }.getOrNull()
                     wrapperExpectedUntil=0L
                 } else { activeWrapperPath=null }
+                watchSourcePage(url)
                 asyncGuard.invalidate();recovering=false
                 document++;chosenDocument=-1;inFlight=false;playing=false;startup.reset();progress.reset()
                 if(FarsiLandPolicy.isEpisode(url) || (FarsiLandPolicy.isTitle(url) && url.contains("/movies/")))flowStartedAt=SystemClock.elapsedRealtime()
@@ -193,7 +205,35 @@ class FarsiLandActivity:ComponentActivity() {
     }
     private fun isPlayablePage(url:String)=FarsiLandPolicy.isPlayablePage(url) ||
         (allowedNavigation(url) && FarsiLandPolicy.allowedPlayerWrapper(url,true))
+    /** The place belongs to one episode; following the site's own links to another ends the recording. */
+    private fun watchSourcePage(url:String){
+        if(recordPage.isBlank())return
+        val u=runCatching {java.net.URI(url)}.getOrNull()?:return
+        val path=u.path.orEmpty().trimEnd('/')
+        if(FarsiPlexPublicPages.isSource(url)){
+            if(path!=java.net.URI(recordPage).path.trimEnd('/')){savePlace(leaving=true);recordPage=""}
+        }else if(u.host.orEmpty().endsWith("farsiplex.com") && Regex("^/(episode|movie)/[^/]+$").matches(path)){
+            if(playerPath.isBlank())playerPath=path
+            else if(path!=playerPath){savePlace(leaving=true);recordPage=""}
+        }
+    }
+    private fun savePlace(leaving:Boolean=false){
+        if(live || recordPage.isBlank() || !resume.shouldSave(SystemClock.elapsedRealtime(),leaving))return
+        val app=application as com.amin.tvos.AminTvApp
+        val page=recordPage;val position=resume.positionMs;val duration=resume.durationMs
+        val content=intent.getStringExtra("content_url").orEmpty().takeIf(FarsiLandPolicy::isTitle)
+            ?: page.takeIf(FarsiLandPolicy::isTitle) ?: return
+        val title=intent.getStringExtra("content_title").orEmpty()
+        val poster=intent.getStringExtra("content_poster").orEmpty()
+        app.backgroundScope.launch {
+            app.libraryRepository.recordPlayback(FarsiLandPolicy.ID,
+                app.servicesRepository.findById(FarsiLandPolicy.ID)?.name?:"FarsiLand",
+                content,page,title,poster,position,duration,
+                com.amin.tvos.data.model.ResumeStrategy.OPEN_PLAYBACK_PAGE)
+        }
+    }
     private fun begin(url:String){
+        playerPath="";resume.restart()
         wrapperExpectedUntil=0L;activeWrapperPath=null
         resolutionJob?.cancel();val epoch=++resolutionEpoch;resolving=false
         asyncGuard.invalidate()
@@ -237,7 +277,12 @@ class FarsiLandActivity:ComponentActivity() {
                 "playing", "paused" -> {
                     playing=true;error.visibility=View.GONE
                     val stable = startup.observe(phase,data?.optDouble("time",0.0)?:0.0,SystemClock.elapsedRealtime(),data?.optBoolean("userPaused")==true)
-                    if(data?.optBoolean("framePresented")==true || stable)loading.hide()
+                    if(!live && recordPage.isNotBlank()){
+                        resume.observe(data?.optDouble("time",-1.0)?:-1.0,data?.optDouble("duration",0.0)?:0.0,SystemClock.elapsedRealtime())
+                            ?.let {web.evaluateJavascript(FarsiLandScripts.resumeAt(it),null)}
+                        savePlace()
+                    }
+                    if((data?.optBoolean("framePresented")==true || stable) && !(resume.waiting && recordPage.isNotBlank()))loading.hide()
                 }
                 "gate" -> {loading.hide();playing=false;stopped=true;handler.removeCallbacks(tick)
                     android.widget.Toast.makeText(this,"سایت برای دسترسی اقدام تبلیغاتی می‌خواهد؛ پخش بدون تبلیغ تأیید نشد.",android.widget.Toast.LENGTH_LONG).show()}
@@ -411,6 +456,7 @@ class FarsiLandActivity:ComponentActivity() {
         return false
     }
     override fun onPause(){
+        savePlace(leaving=true)
         resolutionJob?.cancel();resolutionEpoch++
         progress.reset()
         asyncGuard.invalidate()

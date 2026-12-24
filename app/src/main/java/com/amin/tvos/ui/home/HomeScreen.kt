@@ -111,6 +111,7 @@ internal fun HomeScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val mySeries by viewModel.mySeries.collectAsStateWithLifecycle()
     val catalogSections by viewModel.catalogSections.collectAsStateWithLifecycle()
+    val newEpisodes by viewModel.newEpisodes.collectAsStateWithLifecycle()
     LaunchedEffect(catalogSections) {
         if (catalogSections.any { it.all.isNotEmpty() || it.movies.isNotEmpty() || it.series.isNotEmpty() }) {
             androidx.compose.runtime.withFrameNanos { }
@@ -527,6 +528,7 @@ internal fun HomeScreen(
             runtime = fetchedMetadata?.runtime?.takeIf { it.isNotBlank() }
                 ?: metadata?.runtime.orEmpty(),
             episodeLabel = com.amin.tvos.data.EpisodeResumePolicy.episode(session.episodeAction)
+                .ifBlank { com.amin.tvos.data.EpisodePage.parse(session.playbackUrl)?.number?.toString().orEmpty() }
                 .takeIf { it.isNotBlank() }?.let { "ادامهٔ قسمت $it" }
                 ?: metadata?.episodeLabel.orEmpty(),
             country = fetchedMetadata?.country?.takeIf { it.isNotBlank() }
@@ -802,12 +804,13 @@ internal fun HomeScreen(
     val showColdStartDoorways = heroSlides.isEmpty() && homeServices.isNotEmpty()
     // Header and Hero both occupy a keyed slot, even without slides.
     // brand bar or showcase, self-update, cinema rows, hero
-    val continueRowIndex = 3 + cinemaRows.size +
+    val newEpisodeRows = if (newEpisodes.isNotEmpty()) 1 else 0
+    val continueRowIndex = 3 + newEpisodeRows + cinemaRows.size +
         if (showColdStartDoorways) 1 else 0
     fun jumpToCinema(kind: CatalogKind) {
         val index = cinemaRows.indexOfFirst { it.third == kind }
         if (index >= 0) coroutineScope.launch {
-            scrollState.animateScrollToItem(2 + index)
+            scrollState.animateScrollToItem(2 + newEpisodeRows + index)
         }
     }
     // Saved, so the entrance only plays once: replaying it on return from another page would
@@ -871,6 +874,7 @@ internal fun HomeScreen(
                 },
                 syncing = refreshingCatalogServices.isNotEmpty(),
                 onSync = {
+                    viewModel.refreshNewEpisodes(force = true)
                     onRefreshCatalog(HomeViewModel.IRANIAN_SERVICE_ID)
                     onRefreshCatalog("parsiflix")
                     onRefreshCatalog(HomeViewModel.INTERNATIONAL_SERVICE_ID)
@@ -936,6 +940,31 @@ internal fun HomeScreen(
             Spacer(Modifier.height(20.dp))
         }
         }
+        }
+
+        // ---------- New episodes of Iranian series ----------
+        if (newEpisodes.isNotEmpty()) item(key = "new-episodes", contentType = "episode-rail") {
+            NewEpisodesRow(
+                episodes = newEpisodes,
+                onPlay = { episode ->
+                    context.startActivity(
+                        BrowserActivity.intent(
+                            context = context, serviceId = HomeViewModel.IRANIAN_SERVICE_ID, url = episode.seriesUrl,
+                            contentUrl = episode.seriesUrl, contentTitle = episode.title,
+                            contentPoster = episode.posterUrl, contentBackdrop = episode.imageUrl,
+                            directPlay = true, smEpisode = episode.pageUrl, episodeLabel = episode.label
+                        )
+                    )
+                },
+                onOpenSeries = { episode ->
+                    val known = catalogByUrl[ContentMetadataPolicy.canonicalContentUrl(episode.seriesUrl)]
+                    openSpotlight(spotlightForCatalog(known ?: CatalogItem(
+                        title = episode.title, kind = CatalogKind.SERIES, contentUrl = episode.seriesUrl,
+                        posterUrl = episode.posterUrl, serviceId = HomeViewModel.IRANIAN_SERVICE_ID
+                    )))
+                },
+                onFocused = { previewFromRail(it.imageUrl.ifBlank { it.posterUrl }, it.seriesUrl) }
+            )
         }
 
         // ---------- Four explicit cinema categories ----------

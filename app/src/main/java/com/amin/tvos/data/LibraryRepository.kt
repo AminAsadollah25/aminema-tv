@@ -341,7 +341,7 @@ class LibraryRepository(private val context: Context) {
 
     /** Real playback sessions only; nearly completed titles leave Continue. */
     fun continueWatching(list: List<PlaybackSession>): List<PlaybackSession> =
-        list.asSequence()
+        FollowedSeries.merge(list).asSequence()
             .filter {
                 it.duration <= 0L ||
                     it.resumePosition <= 0L ||
