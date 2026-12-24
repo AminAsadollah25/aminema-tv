@@ -1,5 +1,12 @@
 # سند فنی مداوم Aminema
 
+## 0.34.1/code90 — `FarsiLandNames`، `IranianSecondSource`
+
+- **ریشهٔ ایراد:** `CrossSourceTitles` فقط فیلم‌روز و مای‌موویز را می‌شناسد، پس `SpotlightItem` ساخته‌شده در Home برای سریال ایرانی `sourceVariants` نداشت و `FresherEpisodes.secondSource` از آنجا همیشه null بود.
+- **`IranianSecondSource.attach`:** در `spotlightForCatalog` و `spotlightForPlayback`. اول جفت بررسی‌شده (حتی اگر صفحهٔ فارسی‌لند در کش نباشد)، بعد نام و سال یکسان (±۱) فقط با یک نامزد. پارسی‌فلیکس منبع پخش می‌ماند.
+- **`FarsiLandNames`:** جدول slug|نام|سال از تیتر عمومی صفحهٔ ۳۵۶ سریال (۲۰۲۶-۱۲-۲۴). در `CatalogItemCleaner`، نتیجهٔ جستجو و `NewEpisodes` اعمال می‌شود؛ نام لاتین در `sourceTitle` می‌ماند. سریال‌های بعدی نام را از `localize()` کاتالوگ می‌گیرند. فیلم‌ها در جدول نیستند.
+- **`IranianVerifiedPairs`:** ۶۷ جفت تازه با نام اصلی فارسی و مقایسهٔ پوستر. تست، تکراری بودن شماره یا slug را رد می‌کند.
+
 ## 0.34.0/code89 — `NewEpisodes`، `FarsiLandResume`، `FollowedSeries`
 
 - **`NewEpisodesRepository`:** REST عمومی وردپرس فارسی‌لند، بدون کوکی و ورود (`/episodes` و سپس `/tvshows?slug=…`). برای هر سریال فقط آخرین قسمت، حداکثر ۲۱ روز و ۱۶ کارت. نام فارسی از کاتالوگ یا تیتر صفحهٔ سریال می‌آید و در `files/new_episodes.json` می‌ماند. تازه‌سازی هر ۳۰ دقیقه با بازگشت به Home، یا فوری با دکمهٔ همگام‌سازی.

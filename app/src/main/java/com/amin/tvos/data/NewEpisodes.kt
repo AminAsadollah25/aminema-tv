@@ -154,7 +154,7 @@ class NewEpisodesRepository(context: Context) {
                 val names = before.names.toMutableMap()
                 val listed = found.filter { it.seriesUrl in posters }.map { episode ->
                     val key = ContentMetadataPolicy.canonicalContentUrl(episode.seriesUrl)
-                    val name = knownNames[key] ?: names[key] ?: runCatching {
+                    val name = knownNames[key] ?: FarsiLandNames.of(key)?.title ?: names[key] ?: runCatching {
                         NewEpisodesParser.persianName(get(episode.seriesUrl)).also { names[key] = it }
                     }.getOrDefault("")
                     episode.copy(title = name.ifBlank { episode.title }, posterUrl = posters[episode.seriesUrl].orEmpty())

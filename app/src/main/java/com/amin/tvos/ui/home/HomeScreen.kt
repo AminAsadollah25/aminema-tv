@@ -350,6 +350,12 @@ internal fun HomeScreen(
         return com.amin.tvos.data.CrossSourceTitles.index(sections).also { crossSourceCache[0] = sections to it }
     }
 
+    // Without this only a series opened from Search got FarsiLand's newer episodes.
+    fun withSecondIranianSource(item: SpotlightItem): SpotlightItem =
+        com.amin.tvos.data.IranianSecondSource.attach(
+            item, viewModel.fullCatalogSections.value.ifEmpty { catalogSections }, providerNames
+        )
+
     fun spotlightForCatalog(item: CatalogItem): SpotlightItem {
         val known = canonicalMediaByUrl[
             ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
@@ -415,6 +421,7 @@ internal fun HomeScreen(
             canonicalId = canonical?.canonicalId.orEmpty(),
             sourceVariants = canonical?.variants.orEmpty()
         ).preferDubbedSource { id -> services.firstOrNull { it.id == id }?.let { it.directPlay != null } }
+            .let(::withSecondIranianSource)
     }
 
     fun spotlightForMovie(item: MovieItem): SpotlightItem {
@@ -559,7 +566,7 @@ internal fun HomeScreen(
             directPlay = useDirectResolver,
             resumeStrategy = session.resumeStrategy,
             actionButtonTextPatterns = session.actionButtonTextPatterns
-        )
+        ).let(::withSecondIranianSource)
     }
 
     /**

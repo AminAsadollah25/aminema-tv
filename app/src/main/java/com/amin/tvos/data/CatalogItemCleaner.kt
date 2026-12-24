@@ -15,7 +15,8 @@ internal object CatalogItemCleaner {
     private val IMDB_ID = Regex("""tt\d{5,12}""")
     private val GENRE_PREFIX = Regex("""^(?:ژانر|Genre)\s*:\s*""", RegexOption.IGNORE_CASE)
 
-    fun clean(item: CatalogItem): CatalogItem = if (isClean(item)) item else repair(item)
+    fun clean(item: CatalogItem): CatalogItem =
+        FarsiLandNames.localize(if (isClean(item)) item else repair(item))
 
     internal fun isClean(item: CatalogItem): Boolean =
         (item.imdbId.isEmpty() || IMDB_ID.matches(item.imdbId)) &&

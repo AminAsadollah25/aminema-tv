@@ -139,8 +139,11 @@ class SiteSearchEngine(
                 if (!Uri.parse(contentUrl).host.equals(host, true)) continue
                 add(
                     SearchResult(
-                        title = item.optString("title").trim().take(140)
-                            .ifBlank { service.name },
+                        title = item.optString("title").trim().take(140).ifBlank { service.name }
+                            .let { name ->
+                                if (com.amin.tvos.data.FarsiLandNames.isPersian(name)) name
+                                else com.amin.tvos.data.FarsiLandNames.of(contentUrl)?.title ?: name
+                            },
                         kind = if (item.optString("kind").equals("SERIES", true)) {
                             CatalogKind.SERIES
                         } else {
@@ -152,7 +155,8 @@ class SiteSearchEngine(
                         serviceId = service.id,
                         year = item.optString("year")
                             .replace(Regex("""[^0-9۰-۹]"""), "")
-                            .take(4),
+                            .take(4)
+                            .ifBlank { com.amin.tvos.data.FarsiLandNames.of(contentUrl)?.year.orEmpty() },
                         imdbId = item.optString("imdbId").trim().take(20),
                         hasPersianDub = item.optBoolean("hasPersianDub"),
                         hasPersianSubtitle = item.optBoolean("hasPersianSubtitle"),
