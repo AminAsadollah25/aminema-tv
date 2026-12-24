@@ -20,6 +20,7 @@ import com.amin.tvos.data.EpisodeSourceFallback
 import com.amin.tvos.data.PublicTitleMetadataEnricher
 import com.amin.tvos.data.model.CatalogKind
 import com.amin.tvos.data.model.Episode
+import com.amin.tvos.data.sourceOf
 import com.amin.tvos.data.model.SeriesEdition
 import com.amin.tvos.data.model.Season
 import com.amin.tvos.data.model.SpotlightAction
@@ -380,15 +381,16 @@ class SpotlightActivity : ComponentActivity() {
         season: Season,
         edition: SeriesEdition
     ) {
+        val source = item.sourceOf(episode)
         startActivity(
             com.amin.tvos.browser.BrowserActivity.intent(
                 context = this,
-                serviceId = item.serviceId,
+                serviceId = source.serviceId,
                 // Episode selection always starts from the stable title page, never
                 // from a previously saved player page belonging to another episode.
-                url = item.contentUrl,
+                url = source.contentUrl,
                 resumePosition = 0L,
-                contentUrl = item.contentUrl,
+                contentUrl = source.contentUrl,
                 contentTitle = item.title,
                 contentPoster = item.posterUrl,
                 contentBackdrop = item.backdropUrl,

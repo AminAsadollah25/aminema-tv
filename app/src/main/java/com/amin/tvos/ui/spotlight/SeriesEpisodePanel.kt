@@ -265,7 +265,7 @@ private fun LabEpisodeRow(
         !episode.isAvailableOnline -> if (sourceFallback) "باز کردن در سایت منبع" else "پخش آنلاین در دسترس نیست"
         info.resumeLabel.isNotBlank() -> info.resumeLabel
         episode.isWatched -> "دیده‌شده"
-        else -> ""
+        else -> episode.sourceName
     }
     Row(
         modifier = modifier.fillMaxWidth()

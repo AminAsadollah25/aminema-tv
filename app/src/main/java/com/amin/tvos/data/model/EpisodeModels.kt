@@ -29,5 +29,9 @@ data class Episode(
     val title: String,          // e.g. "قسمت ۱"
     val actionPayload: String,  // Aminema semantic DOM action; never a media/download URL
     val isAvailableOnline: Boolean, // True if streamable (e.g. .eSbox), false if only download
-    val isWatched: Boolean      // True if provider shows checkmark
+    val isWatched: Boolean,     // True if provider shows checkmark
+    /** Set only when another site had this episode first; it then plays from that site's title page. */
+    val sourceId: String = "",
+    val sourceName: String = "",
+    val sourceUrl: String = ""
 )

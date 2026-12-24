@@ -290,7 +290,7 @@ private fun EpisodeDropdown(
                                 label = candidate.title.persianDigits(),
                                 selected = isCurrent,
                                 watched = candidate.isWatched,
-                                note = if (candidate.isAvailableOnline) "" else "فقط در منبع",
+                                note = if (candidate.isAvailableOnline) candidate.sourceName else "فقط در منبع",
                                 modifier = when {
                                     isCurrent -> Modifier.focusRequester(currentEpisodeFocus)
                                     index == 0 -> Modifier.focusRequester(firstEpisodeFocus)

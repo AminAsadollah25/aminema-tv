@@ -322,28 +322,38 @@ class MainActivity : ComponentActivity() {
     /** When each signed-out source was last re-checked on return (see [SourceAccess]). */
     private val loginRecheckAt = mutableMapOf<String, Long>()
     private val loginRecheckHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val loginRecheck = Runnable {
-        if (introVisible || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Runnable
+    private val loginRecheck = Runnable { recheckLoginSources() }
+
+    private fun recheckLoginSources() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val app = application as AminTvApp
-        val sync = catalogSync ?: return@Runnable
+        val sync = catalogSync ?: return
+        // One hidden site page at a time: wait for the intro, the saved catalogue and any
+        // refresh already running, then look again.
+        if (introVisible || app.catalogRepository.sections.value.isEmpty() ||
+            app.catalogRepository.refreshingServices.value.isNotEmpty()) {
+            loginRecheckHandler.postDelayed(loginRecheck, LOGIN_RECHECK_WAIT_MS)
+            return
+        }
         val now = System.currentTimeMillis()
         val due = SourceAccess.dueForRecheck(
             sections = app.catalogRepository.sections.value,
             configuredIds = app.servicesRepository.services.value.map { it.id }.toSet(),
             lastAttempt = loginRecheckAt,
             now = now
-        ).filterNot { it in app.catalogRepository.refreshingServices.value }
-        due.forEach { id ->
-            loginRecheckAt[id] = now
-            Log.d("AminSourceAccess", "recheck service=$id")
-            sync.refresh(id)
-        }
+        )
+        val id = due.firstOrNull() ?: return
+        loginRecheckAt[id] = now
+        Log.d("AminSourceAccess", "recheck service=$id")
+        sync.refresh(id)
+        if (due.size > 1) loginRecheckHandler.postDelayed(loginRecheck, LOGIN_RECHECK_WAIT_MS)
     }
 
     /**
      * Coming back from a site (typically its login page) re-syncs the sources last seen signed
-     * out, so a fresh login fills Home without pressing refresh. Delayed past the first frame so
-     * Home's own startup work runs first.
+     * out, so a fresh login fills Home without pressing refresh; opening the app also updates a
+     * login source that is hours old. Delayed past the first frame so Home's own startup work
+     * runs first.
      */
     private fun scheduleLoginRecheck() {
         loginRecheckHandler.removeCallbacks(loginRecheck)
@@ -388,6 +398,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val LOGIN_RECHECK_WAIT_MS = 5_000L
         val SKIP_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,

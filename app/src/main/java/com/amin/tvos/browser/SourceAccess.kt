@@ -39,12 +39,22 @@ object SourceAccess {
     /** Coming back to the app re-checks a signed-out source at most this often. */
     const val RECHECK_INTERVAL_MS = 90_000L
 
+    /** A login source is updated by itself when its catalogue is older than this. */
+    const val STALE_MS = 6 * 60 * 60 * 1_000L
+
+    /** An outage or an old catalogue is retried at most this often while the app is open. */
+    const val STALE_RETRY_MS = 15 * 60 * 1_000L
+
+    /** After this the last answer no longer says that the source is signed in today. */
+    const val TRUST_MS = 24 * 60 * 60 * 1_000L
+
     private val SIGNED_OUT_ERRORS = setOf("login required", "login expired")
 
     fun isTracked(serviceId: String): Boolean =
         serviceId in LOGIN_SOURCES || serviceId in PUBLIC_SOURCES || serviceId in PUBLIC_CATALOGUE_SOURCES
 
-    fun state(serviceId: String, section: CatalogSection?): State {
+    /** With [now], an answer older than [TRUST_MS] counts as not checked. */
+    fun state(serviceId: String, section: CatalogSection?, now: Long? = null): State {
         val error = section?.error.orEmpty().trim()
         val hasItems = section != null &&
             (section.all.isNotEmpty() || section.movies.isNotEmpty() || section.series.isNotEmpty())
@@ -52,6 +62,7 @@ object SourceAccess {
             return when {
                 error.lowercase() in SIGNED_OUT_ERRORS -> State.SIGNED_OUT
                 error.isNotEmpty() -> State.UNAVAILABLE
+                hasItems && now != null && now - (section?.syncedAt ?: 0L) > TRUST_MS -> State.UNKNOWN
                 hasItems -> State.SIGNED_IN
                 else -> State.UNKNOWN
             }
@@ -65,10 +76,11 @@ object SourceAccess {
     }
 
     /**
-     * Login sources to sync again when the app comes back to the front: the ones last seen
-     * signed out, so a login made on the site shows up without pressing refresh. Each one is
-     * re-checked at most once per [RECHECK_INTERVAL_MS], so leaving a site still signed out
-     * does not start a sync on every return.
+     * Login sources to sync when Home opens or comes back: the ones last seen signed out, so a
+     * login made on the site shows up without pressing refresh, and the ones that did not answer
+     * or were last read more than [STALE_MS] ago. Startup itself only refreshes public sources,
+     * so without this FilmRooz stayed as old as the last press on refresh. The intervals keep
+     * a source that stays down from starting a sync on every return.
      */
     fun dueForRecheck(
         sections: List<CatalogSection>,
@@ -76,8 +88,13 @@ object SourceAccess {
         lastAttempt: Map<String, Long>,
         now: Long
     ): List<String> = LOGIN_SOURCES.filter { id ->
-        id in configuredIds &&
-            state(id, sections.firstOrNull { it.serviceId == id }) == State.SIGNED_OUT &&
-            now - (lastAttempt[id] ?: 0L) >= RECHECK_INTERVAL_MS
+        val section = sections.firstOrNull { it.serviceId == id }
+        val waited = now - (lastAttempt[id] ?: 0L)
+        id in configuredIds && when (state(id, section)) {
+            State.SIGNED_OUT -> waited >= RECHECK_INTERVAL_MS
+            State.UNAVAILABLE -> waited >= STALE_RETRY_MS
+            State.SIGNED_IN -> now - (section?.syncedAt ?: 0L) >= STALE_MS && waited >= STALE_RETRY_MS
+            else -> false
+        }
     }.sorted()
 }

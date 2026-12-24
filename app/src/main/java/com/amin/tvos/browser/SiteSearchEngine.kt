@@ -241,6 +241,11 @@ class SiteSearchEngine(
                 var doc = new DOMParser().parseFromString(
                   await response.text(), 'text/html'
                 );
+                // Signed out, the site answers every search with its login page.
+                if (!doc.querySelector('a[href*="/user/panel"]')) {
+                  AminSearch.failed('filmrooz', 'Login required');
+                  return;
+                }
                 var seen = {};
                 var items = [];
                 Array.from(doc.querySelectorAll('a[href*="/post/"]')).forEach(

@@ -19,6 +19,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import com.amin.tvos.AminTvApp
+import com.amin.tvos.data.FresherEpisodes
 import com.amin.tvos.data.model.Episode
 import com.amin.tvos.data.model.Season
 import com.amin.tvos.data.model.SeriesEdition
@@ -39,6 +40,9 @@ class EpisodeLoader(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
+    private var requested: SpotlightItem? = null
+    /** Reads the second site of an Iranian series after the main list is already on screen. */
+    private var second: EpisodeLoader? = null
     private var delivered = false
     private var extractionScheduled = false
     private var extractionAttempt = 0
@@ -56,6 +60,7 @@ class EpisodeLoader(
         delivered = false
         extractionScheduled = false
         extractionAttempt = 0
+        requested = item
         farsiLand = item.serviceId == "farsiland"
         val service = app.servicesRepository.findById(item.serviceId) ?: run {
             Log.d("EpisodeLoader", "Service not found: ${item.serviceId}")
@@ -247,9 +252,29 @@ class EpisodeLoader(
         Log.d("EpisodeLoader", "finish() editions=${editions?.size ?: "null"}")
         if (editions.isNullOrEmpty()) onFailed() else onLoaded(editions)
         releaseWebView()
+        if (!editions.isNullOrEmpty()) addNewerEpisodes(editions)
+    }
+
+    /** The main list never waits for this; [onLoaded] is called again only when something is newer. */
+    private fun addNewerEpisodes(editions: List<SeriesEdition>) {
+        val item = requested ?: return
+        val source = FresherEpisodes.secondSource(item) ?: return
+        second = EpisodeLoader(
+            activity = activity,
+            app = app,
+            onLoaded = { other ->
+                val merged = FresherEpisodes.merge(editions, other, source)
+                Log.d("EpisodeLoader", "Second site read; newer episodes=${merged != editions}")
+                if (merged != editions) onLoaded(merged)
+            },
+            onFailed = { Log.d("EpisodeLoader", "Second site did not answer") }
+        ).also { it.load(item.copy(serviceId = source.providerId, contentUrl = source.item.contentUrl)) }
     }
 
     fun destroy() {
+        requested = null
+        second?.destroy()
+        second = null
         handler.removeCallbacksAndMessages(null)
         delivered = true
         releaseWebView()

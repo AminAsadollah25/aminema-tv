@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,7 +66,7 @@ internal fun accessLine(state: SourceAccess.State): AccessLine = when (state) {
 /** "۳ وصل · ۱ قطع", for the single Settings entry. */
 internal fun accessSummary(services: List<StreamingService>, sections: List<CatalogSection>): String {
     val states = services.filter { SourceAccess.isTracked(it.id) }
-        .map { s -> SourceAccess.state(s.id, sections.firstOrNull { it.serviceId == s.id }) }
+        .map { s -> SourceAccess.state(s.id, sections.firstOrNull { it.serviceId == s.id }, System.currentTimeMillis()) }
     val connected = states.count { it != SourceAccess.State.UNAVAILABLE && it != SourceAccess.State.UNKNOWN }
     val down = states.count { it == SourceAccess.State.UNAVAILABLE }
     val signedOut = states.count { it == SourceAccess.State.SIGNED_OUT }
@@ -93,6 +94,13 @@ fun AccountsScreen(
     val tracked = services.filter { SourceAccess.isTracked(it.id) }
     val others = services.filterNot { SourceAccess.isTracked(it.id) }
     val anyChecking = tracked.any { it.id in refreshing }
+    // The page answers "am I signed in now", so an older answer is checked again on opening.
+    LaunchedEffect(tracked.isNotEmpty() && sections.isNotEmpty()) {
+        val now = System.currentTimeMillis()
+        tracked.filter { it.id in SourceAccess.LOGIN_SOURCES && it.id !in refreshing }
+            .filter { s -> now - (sections.firstOrNull { it.serviceId == s.id }?.syncedAt ?: 0L) > SourceAccess.STALE_RETRY_MS }
+            .forEach { onCheckSource(it.id) }
+    }
     var showAdd by remember { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf<StreamingService?>(null) }
 
@@ -122,7 +130,7 @@ fun AccountsScreen(
             tracked.forEach { service ->
                 AccountRow(
                     service = service,
-                    state = SourceAccess.state(service.id, sections.firstOrNull { it.serviceId == service.id }),
+                    state = SourceAccess.state(service.id, sections.firstOrNull { it.serviceId == service.id }, System.currentTimeMillis()),
                     checking = service.id in refreshing,
                     onCheck = { onCheckSource(service.id) },
                     onOpen = { onOpenSource(service) },

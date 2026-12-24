@@ -50,6 +50,7 @@ import com.amin.tvos.data.CanonicalLibrary
 import com.amin.tvos.data.GenreDiscovery
 import com.amin.tvos.data.ContentMetadataPolicy
 import com.amin.tvos.data.FilmRoozPromoPolicy
+import com.amin.tvos.data.sourceOf
 import com.amin.tvos.data.model.CanonicalMedia
 import com.amin.tvos.data.model.CatalogFilter
 import com.amin.tvos.data.model.CatalogItem
@@ -892,10 +893,11 @@ internal fun HomeScreen(
                 onDetails = { railPreview.dismiss(); openSpotlight(it) },
                 onPlayMovie = { previewBinding.onPlay(it) },
                 onPlayEpisode = { item, episode, season, edition ->
+                    val source = item.sourceOf(episode)
                     context.startActivity(
                         BrowserActivity.intent(
-                            context = context, serviceId = item.serviceId, url = item.contentUrl,
-                            resumePosition = 0L, contentUrl = item.contentUrl, contentTitle = item.title,
+                            context = context, serviceId = source.serviceId, url = source.contentUrl,
+                            resumePosition = 0L, contentUrl = source.contentUrl, contentTitle = item.title,
                             contentPoster = item.posterUrl, contentBackdrop = item.backdropUrl,
                             autoResume = false, directPlay = true, smSeason = season.id,
                             smQuality = edition.resolution, smEpisode = episode.actionPayload,

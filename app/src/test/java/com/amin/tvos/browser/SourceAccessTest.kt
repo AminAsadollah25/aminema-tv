@@ -33,9 +33,32 @@ class SourceAccessTest {
     }
 
     @Test
+    fun anOldAnswerIsNotShownAsSignedIn() {
+        val now = 100 * 24 * 60 * 60 * 1_000L
+        val fresh = section("filmrooz").copy(syncedAt = now - 60_000L)
+        assertEquals(State.SIGNED_IN, SourceAccess.state("filmrooz", fresh, now))
+        assertEquals(State.UNKNOWN, SourceAccess.state("filmrooz", fresh.copy(syncedAt = now - 7 * 24 * 60 * 60 * 1_000L), now))
+    }
+
+    @Test
+    fun oldOrUnreachableLoginSourcesUpdateThemselves() {
+        val now = 100 * 24 * 60 * 60 * 1_000L
+        val hour = 60 * 60 * 1_000L
+        val ids = setOf("parsiflix", "filmrooz", "mymoviz")
+        fun due(filmRooz: CatalogSection, last: Map<String, Long> = emptyMap()) = SourceAccess.dueForRecheck(
+            listOf(section("parsiflix").copy(syncedAt = now), filmRooz, section("mymoviz")), ids, last, now)
+        val week = section("filmrooz").copy(syncedAt = now - 7 * 24 * hour)
+        assertEquals(listOf("filmrooz"), due(week))
+        assertEquals(emptyList<String>(), due(week, mapOf("filmrooz" to now - 60_000L)))
+        assertEquals(emptyList<String>(), due(section("filmrooz").copy(syncedAt = now - hour)))
+        assertEquals(listOf("filmrooz"), due(section("filmrooz", "timeout").copy(syncedAt = now - hour)))
+        assertEquals(emptyList<String>(), due(section("filmrooz", "timeout"), mapOf("filmrooz" to now - 5 * 60_000L)))
+    }
+
+    @Test
     fun recheckOnlySignedOutLoginSourcesAndThrottle() {
         val sections = listOf(
-            section("parsiflix"),
+            section("parsiflix").copy(syncedAt = 1_000_000L),
             section("filmrooz", "Login required", items = false),
             section("mymoviz", "timeout")
         )

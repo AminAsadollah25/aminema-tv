@@ -77,6 +77,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
+import com.amin.tvos.data.CrossNameSearch
 import com.amin.tvos.data.LiveSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -105,6 +106,9 @@ class SearchActivity : ComponentActivity() {
     /** Created by the first search. Opening the page and typing need no browser at all. */
     private val engines = mutableMapOf<String, SiteSearchEngine>()
     private var searchJob: Job? = null
+    /** English names still to ask FilmRooz for this query (see [CrossNameSearch]). */
+    private var namesToAsk: List<String>? = null
+    private var askingName = ""
     private val app get() = application as AminTvApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,6 +172,15 @@ class SearchActivity : ComponentActivity() {
     }
 
     private fun applyResults(serviceId: String, results: List<SearchResult>) {
+        if (serviceId == INTERNATIONAL_ID && askingName.isNotEmpty()) {
+            if (engines[serviceId]?.currentQuery != askingName) return
+            val found = CrossNameSearch.confirmed(results, groups[MYMOVIZ_ID]?.results.orEmpty())
+            val before = groups[serviceId] ?: SearchGroup(serviceId)
+            groups = groups + (serviceId to before.copy(
+                results = (found + before.results).distinctBy { it.contentUrl }, loading = false))
+            askNextName()
+            return
+        }
         // A site may still answer an older query after the user typed on; drop that answer.
         if (engines[serviceId]?.currentQuery != remoteQuery) return
         val combined = if (serviceId == "farsiland") {
@@ -178,6 +191,7 @@ class SearchActivity : ComponentActivity() {
         groups = groups + (
             serviceId to SearchGroup(serviceId, combined, loading = false, searched = true)
             )
+        askFilmRoozByEnglishName()
     }
 
     private fun cachedFarsiLandMatches(): List<SearchResult> {
@@ -198,12 +212,40 @@ class SearchActivity : ComponentActivity() {
             }.toList()
     }
 
+    /** Once FilmRooz and MyMoviz have both answered a Persian query. */
+    private fun askFilmRoozByEnglishName() {
+        if (namesToAsk != null || remoteQuery.isEmpty()) return
+        val filmRooz = groups[INTERNATIONAL_ID] ?: return
+        val myMoviz = groups[MYMOVIZ_ID] ?: return
+        if (filmRooz.loading || myMoviz.loading || filmRooz.error.isNotEmpty()) return
+        namesToAsk = CrossNameSearch.namesToAsk(remoteQuery, myMoviz.results, filmRooz.results)
+        askNextName()
+    }
+
+    private fun askNextName() {
+        val names = namesToAsk.orEmpty()
+        val service = app.servicesRepository.findById(INTERNATIONAL_ID)
+        if (names.isEmpty() || service == null) { askingName = ""; return }
+        askingName = names.first()
+        namesToAsk = names.drop(1)
+        groups[INTERNATIONAL_ID]?.let { groups = groups + (INTERNATIONAL_ID to it.copy(loading = true)) }
+        engineFor(INTERNATIONAL_ID).search(service, askingName)
+    }
+
     private fun applyFailure(serviceId: String, reason: String) {
+        if (serviceId == INTERNATIONAL_ID && askingName.isNotEmpty()) {
+            // The first answer still stands; only the second question went unanswered.
+            if (engines[serviceId]?.currentQuery != askingName) return
+            groups[serviceId]?.let { groups = groups + (serviceId to it.copy(loading = false)) }
+            askNextName()
+            return
+        }
         if (engines[serviceId]?.let { it.currentQuery != remoteQuery } == true) return
         val cached = if (serviceId == "farsiland") cachedFarsiLandMatches() else emptyList()
         groups = groups + (
-            serviceId to SearchGroup(serviceId, cached, false, reason, searched = true)
+            serviceId to SearchGroup(serviceId, cached, false, reason.ifBlank { "Service unavailable" }, searched = true)
             )
+        askFilmRoozByEnglishName()
     }
 
     /**
@@ -214,6 +256,8 @@ class SearchActivity : ComponentActivity() {
         val trimmed = query.trim()
         if (trimmed.length < LiveSearch.MIN_QUERY || trimmed == remoteQuery) return
         remoteQuery = trimmed
+        namesToAsk = null
+        askingName = ""
         val services = SEARCH_SERVICE_IDS.mapNotNull { serviceId ->
             val service = app.servicesRepository.findById(serviceId)
             if (service == null) applyFailure(serviceId, "سرویس تنظیم نشده است")
@@ -229,12 +273,17 @@ class SearchActivity : ComponentActivity() {
                 delay(ENGINE_START_GAP_MS)
                 engineFor(service.id).search(service, trimmed)
             }
+            // A page that never answers must not leave "searching" on the screen for good.
+            delay(SITE_TIMEOUT_MS)
+            services.filter { groups[it.id]?.loading == true }.forEach { applyFailure(it.id, "timeout") }
         }
     }
 
     private fun clearRemote() {
         searchJob?.cancel()
         remoteQuery = ""
+        namesToAsk = null
+        askingName = ""
         groups = SEARCH_SERVICE_IDS.associateWith(::SearchGroup)
     }
 
@@ -318,7 +367,8 @@ class SearchActivity : ComponentActivity() {
                 val answeredNow = remoteQuery == typed
                 val persianQuery = isPersian(typed)
                 var siteOnly = 0
-                val remote = SEARCH_SERVICE_IDS.flatMap { groups[it]?.results.orEmpty() }.filter { result ->
+                val answers = SEARCH_SERVICE_IDS.flatMap { groups[it]?.results.orEmpty() }
+                val remote = CrossNameSearch.trustOrder(answers).filter { result ->
                     val key = ContentMetadataPolicy.canonicalContentUrl(result.contentUrl)
                     val score = maxOf(scores[key] ?: 0, LiveSearch.score(typed, listOf(result.title)))
                     when {
@@ -328,7 +378,7 @@ class SearchActivity : ComponentActivity() {
                         // name for a Persian query, or the reverse), which local matching cannot
                         // judge, and only a few of those.
                         answeredNow && isPersian(result.title) != persianQuery &&
-                            siteOnly < MAX_SITE_ONLY -> { siteOnly++; scores[key] = SITE_ONLY_SCORE; true }
+                            siteOnly < MAX_SITE_ONLY -> { scores[key] = SITE_ONLY_SCORE - siteOnly++; true }
                         else -> false
                     }
                 }
@@ -348,6 +398,10 @@ class SearchActivity : ComponentActivity() {
             results.isEmpty() && remoteBusy -> "در حال جستجو…"
             else -> "${results.size.toPersianDigits()} نتیجه"
         }
+        val problems = CrossNameSearch.problems(
+            groups.values.filter { it.searched && !it.loading && it.error.isNotEmpty() }
+                .associate { providerNames[it.serviceId].orEmpty().ifBlank { it.serviceId } to it.error }
+        )
         val firstResult = remember { FocusRequester() }
         val firstKey = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(120); runCatching { firstKey.requestFocus() } }
@@ -379,6 +433,11 @@ class SearchActivity : ComponentActivity() {
             )
             Spacer(Modifier.height(14.dp))
             LiveResults(results, typed, remoteBusy, firstResult)
+            if (problems.isNotEmpty() && typed.length >= LiveSearch.MIN_QUERY) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    SearchHint(problems)
+                }
+            }
         }
     }
 
@@ -387,6 +446,11 @@ class SearchActivity : ComponentActivity() {
         val listState = rememberLazyListState()
         // A new query shows its best match first.
         LaunchedEffect(typed) { if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0) }
+        // A better match that arrives later goes in front of the first card; the list would keep
+        // its old place and cut the new card off at the edge.
+        LaunchedEffect(results.firstOrNull()?.canonicalId) {
+            if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+        }
         androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             when {
                 typed.length < LiveSearch.MIN_QUERY -> Unit
@@ -457,6 +521,7 @@ class SearchActivity : ComponentActivity() {
         /** Typing pause before the sites themselves are asked. */
         const val REMOTE_DEBOUNCE_MS = 900L
         const val MAX_RESULTS = 40
+        const val SITE_TIMEOUT_MS = 25_000L
         /** Found by a site for this exact query, though not by name on the device. */
         const val SITE_ONLY_SCORE = 20
         const val MAX_SITE_ONLY = 8
