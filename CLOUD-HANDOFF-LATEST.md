@@ -1,5 +1,13 @@
 # تحویل جاری Aminema برای Cloud / برنامه‌نویس بعدی
 
+## 0.33.0/code87 — تریلر عنوان‌های ایرانی، کیفیت تریلر، بنر اسلایدشو
+
+دامنه: `RELEASE_NOTES_0.33.0.md` و `TEST_REPORT_0.33.0.md`. انتشار: [v0.33.0](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.33.0). مرحلهٔ بعد: تأیید روانی 1080p روی تلویزیون؛ شیدا (`sheyda.ir`)؛ فهرست دستی برای عنوان‌های قدیمی.
+
+## 0.32.2/code86 — قسمت بعدی خودکار در مای‌موویز
+
+دامنه: `RELEASE_NOTES_0.32.2.md` و `TEST_REPORT_0.32.2.md`. انتشار: [v0.32.2](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.32.2).
+
 ## 0.32.1/code85 — کلیک موس روی دکمهٔ قسمت بعدی
 
 دامنه: `RELEASE_NOTES_0.32.1.md` و `TEST_REPORT_0.32.1.md`. انتشار: [v0.32.1](https://github.com/AminAsadollah25/aminema-tv/releases/tag/v0.32.1). مرحلهٔ بعد: تأیید کلیک موس روی تلویزیون؛ منبع تریلر برای عنوان‌های ایرانی (تحقیق در `IDEA_BACKLOG.md`: شیدا، آپارات، فیلم‌نت، نماوا، یوتیوب تلویکا).

@@ -79,6 +79,10 @@ import com.amin.tvos.ui.theme.TextSecondary
 import java.util.Calendar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.amin.tvos.data.trailer.IranianTrailers
+import com.amin.tvos.data.trailer.TrailerCandidate
 import com.amin.tvos.diagnostics.StartupDiagnostics
 import com.amin.tvos.ui.theme.AminShapes
 
@@ -299,6 +303,32 @@ internal fun HomeScreen(
     fun openSpotlight(item: SpotlightItem) =
         context.startActivity(SpotlightActivity.intent(context, item))
 
+    // Trailers for Iranian titles: Home's titles are searched first, then new titles elsewhere.
+    val iranianTrailers by IranianTrailers.pages.collectAsStateWithLifecycle()
+    val fullSections by viewModel.fullCatalogSections.collectAsStateWithLifecycle()
+    LaunchedEffect(catalogSections, fullSections) {
+        if (catalogSections.isEmpty()) return@LaunchedEffect
+        delay(4_000)
+        val (onHome, rest) = withContext(Dispatchers.Default) {
+            fun candidates(sections: List<CatalogSection>): List<TrailerCandidate> {
+                val groups = LinkedHashMap<String, MutableList<CatalogItem>>()
+                for (section in sections) {
+                    for (list in listOf(section.featured, section.all, section.movies, section.series, section.popularSeries)) {
+                        for (entry in list) {
+                            val one = TrailerCandidate.of(listOf(entry)) ?: continue
+                            groups.getOrPut(one.key) { mutableListOf() }.add(entry)
+                        }
+                    }
+                }
+                return groups.values.mapNotNull { TrailerCandidate.of(it) }
+            }
+            val home = candidates(catalogSections)
+            val homeKeys = home.mapTo(HashSet()) { it.key }
+            home to candidates(fullSections).filter { it.key !in homeKeys }
+        }
+        IranianTrailers.request(context, onHome, rest)
+    }
+
     val filmRoozPromoSource = services.firstOrNull { it.id == HomeViewModel.INTERNATIONAL_SERVICE_ID }
     val filmRoozPromos = remember(filmRoozSection) {
         (filmRoozSection?.featured.orEmpty() + filmRoozSection?.movies.orEmpty())
@@ -346,7 +376,11 @@ internal fun HomeScreen(
         }
         val trailer = promoItems.firstNotNullOfOrNull { candidate ->
             FilmRoozPromoPolicy.trailerUrl(candidate.trailerPageUrl, filmRoozSourceUrl)
-        }.orEmpty()
+        }.orEmpty().ifBlank {
+            // Iranian titles: a public teaser found in the background (IranianTrailers).
+            TrailerCandidate.of(listOf(item) + canonical?.variants.orEmpty().map { it.item })
+                ?.let { iranianTrailers[it.key] }.orEmpty()
+        }
         return SpotlightItem(
             title = representative.title,
             kind = representative.kind,
@@ -555,6 +589,7 @@ internal fun HomeScreen(
     // Home is content-first: Continue, a followed series and fresh titles become one
     // rotating cinematic moment. Provider doorways stay available near the bottom.
     val heroSlides = remember(
+        iranianTrailers,
         continueWatching,
         mySeries,
         iranianSection,
@@ -733,7 +768,7 @@ internal fun HomeScreen(
         }
     )
     // World and Iranian picks, alternating (world first), for the framed slideshow at the top of Home.
-    val showcaseSlides = remember(iranianSection, internationalSection, services) {
+    val showcaseSlides = remember(iranianSection, internationalSection, services, iranianTrailers) {
         val iranian = iranianSection?.featured.orEmpty()
         val world = internationalSection?.featured.orEmpty()
         val mixed = buildList {

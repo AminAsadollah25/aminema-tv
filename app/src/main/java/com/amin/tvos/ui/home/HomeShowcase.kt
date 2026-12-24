@@ -338,7 +338,9 @@ internal fun HomeShowcase(
         // Picture on the far side, melting into the page on its reading edge and at the bottom.
         Box(
             Modifier.align(Alignment.CenterEnd).fillMaxWidth(ART_WIDTH).fillMaxHeight()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                // The trailer fades out at its edges, so the picture must leave as it arrives;
+                // otherwise it stays visible, half transparent, through those fades.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 1f - trailerAlpha }
                 .drawWithContent {
                     drawContent()
                     drawRect(

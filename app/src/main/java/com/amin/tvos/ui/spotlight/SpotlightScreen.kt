@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -198,7 +199,17 @@ fun SpotlightScreen(
     }
     val trailerKey = item.canonicalId.ifBlank { trailerSourcePage.ifBlank { item.contentUrl } }
     var fetched by remember(trailerKey) { mutableStateOf(FilmRoozPromo()) }
-    val trailerUrl = item.trailerPageUrl.ifBlank { fetched.trailer }
+    // Iranian titles opened from Search or a list that did not carry the trailer found by Home.
+    val iranianTrailers by com.amin.tvos.data.trailer.IranianTrailers.pages.collectAsState()
+    val iranianTrailer = remember(item, iranianTrailers) {
+        com.amin.tvos.data.trailer.TrailerCandidate.of(
+            item.sourceVariants.map { it.item }.ifEmpty {
+                listOf(com.amin.tvos.data.model.CatalogItem(title = item.title, kind = item.kind,
+                    contentUrl = item.contentUrl, serviceId = item.serviceId, year = item.year))
+            }
+        )?.let { iranianTrailers[it.key] }.orEmpty()
+    }
+    val trailerUrl = item.trailerPageUrl.ifBlank { fetched.trailer }.ifBlank { iranianTrailer }
     var trailerMounted by remember(trailerKey) { mutableStateOf(false) }
     var trailerReady by remember(trailerKey) { mutableStateOf(false) }
     var trailerMuted by remember(trailerKey) { mutableStateOf(true) }

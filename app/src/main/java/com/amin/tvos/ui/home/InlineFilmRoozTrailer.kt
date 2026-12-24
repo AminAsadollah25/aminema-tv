@@ -35,6 +35,11 @@ internal fun InlineFilmRoozTrailer(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Iranian titles: a public teaser page (Aparat, Namava, Televika YouTube).
+    com.amin.tvos.data.trailer.ExternalTrailerPolicy.parse(url)?.let { page ->
+        ExternalTrailer(page, muted, onReady, onFailed, onFinished, modifier)
+        return
+    }
     val safeUrl = FilmRoozPromoPolicy.playableTrailerUrl(url, serviceUrl) ?: return
     val ready = rememberUpdatedState(onReady)
     val failed = rememberUpdatedState(onFailed)
@@ -52,6 +57,10 @@ internal fun InlineFilmRoozTrailer(
 }
 
 private class TrailerWebView(context: Context) : WebView(context) {
+    // A 1 GB box keeps the lighter 720p stream.
+    private val maxTrailerHeight =
+        if ((context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice) 720 else 1080
+
     // Chromium turns a WebView focusable again once a page loads. This preview only ever
     // plays behind the app's own buttons, so it never accepts the remote's focus.
     override fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = false
@@ -113,7 +122,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
                 if (released || finished) return
                 // Slow TV boxes need longer to load and buffer; the overall deadline still bounds it.
                 if (attempts++ >= 60) { fail(); return }
-                evaluateJavascript(trailerScript(muted, allowPlayback)) { raw ->
+                evaluateJavascript(trailerScript(muted, allowPlayback, maxTrailerHeight)) { raw ->
                     if (released || finished) return@evaluateJavascript
                     if (raw == "\"error\"") {
                         if (retried) fail() else {
@@ -217,7 +226,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
     }
 }
 
-private fun trailerScript(muted: Boolean, play: Boolean) = """
+private fun trailerScript(muted: Boolean, play: Boolean, maxHeight: Int) = """
     (function() {
       try {
         var video = document.querySelector('.jwplayer video');
@@ -258,15 +267,17 @@ private fun trailerScript(muted: Boolean, play: Boolean) = """
         video.playsInline = true;
         if (jw && jw.getQualityLevels && jw.setCurrentQuality && !window.__aminemaQuality) {
           // The provider defaults to its lowest (240p) file. Pick the best visible quality
-          // up to 720p from the player's own menu, exactly like choosing it by hand. Only
+          // for this frame (1080p only when it spans the screen) from the player's own menu,
+          // exactly like choosing it by hand. Only
           // the menu labels are read; no media address is inspected or stored.
           var levels = jw.getQualityLevels() || [];
           if (levels.length) {
             window.__aminemaQuality = true;
             var pick = -1, pickHeight = 0;
+            var cap = Math.min($maxHeight, innerWidth * devicePixelRatio > 1300 ? 1080 : 720);
             for (var i = 0; i < levels.length; i++) {
               var h = parseInt(levels[i].height || levels[i].label, 10) || 0;
-              if (h <= 720 && h > pickHeight) { pick = i; pickHeight = h; }
+              if (h <= cap && h > pickHeight) { pick = i; pickHeight = h; }
             }
             if (pick >= 0 && (!jw.getCurrentQuality || jw.getCurrentQuality() !== pick)) jw.setCurrentQuality(pick);
           }
