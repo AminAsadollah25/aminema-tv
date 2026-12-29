@@ -37,8 +37,15 @@ data class NewEpisode(
     val isFinal: Boolean = false,
     val publishedAt: Long,
     val imageUrl: String = "",
-    val posterUrl: String = ""
+    val posterUrl: String = "",
+    /** The site's picture is sometimes a portrait poster; 0 for lists saved before this was read. */
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0
 ) {
+    /** Good enough to fill the wide slideshow. */
+    val hasWideImage: Boolean
+        get() = imageUrl.isNotBlank() && (imageWidth == 0 || imageWidth >= 960 && imageWidth * 10 >= imageHeight * 14)
+
     val label: String get() = "قسمت $number"
 }
 
@@ -74,6 +81,10 @@ internal object NewEpisodesParser {
         return runCatching { node.jsonPrimitive.contentOrNull }.getOrNull().orEmpty()
     }
 
+    private fun imageSize(row: JsonObject, side: String): Int = runCatching {
+        row["yoast_head_json"]!!.jsonObject["og_image"]!!.jsonArray.first().jsonObject.text(side).toInt()
+    }.getOrDefault(0)
+
     private fun image(row: JsonObject): String = runCatching {
         row["yoast_head_json"]!!.jsonObject["og_image"]!!.jsonArray.first().jsonObject.text("url")
     }.getOrDefault("").takeIf { it.startsWith("https://farsiland.com/wp-content/") }.orEmpty()
@@ -93,7 +104,8 @@ internal object NewEpisodesParser {
             NewEpisode(url, "https://farsiland.com/tvshows/${page.series}/",
                 title = name.replace(Regex("\\s+(?:SE?\\d+\\s+)?EP\\s*\\d+.*$", RegexOption.IGNORE_CASE), "").trim(),
                 season = page.season, number = page.number,
-                isFinal = page.isFinal || finale.containsMatchIn(name), publishedAt = at, imageUrl = image(row))
+                isFinal = page.isFinal || finale.containsMatchIn(name), publishedAt = at, imageUrl = image(row),
+                imageWidth = imageSize(row, "width"), imageHeight = imageSize(row, "height"))
         }
         .groupBy { it.seriesUrl }
         .map { (_, list) -> list.maxWith(compareBy({ it.season }, { it.number }, { it.publishedAt })) }

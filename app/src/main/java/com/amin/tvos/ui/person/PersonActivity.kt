@@ -93,7 +93,7 @@ class PersonActivity : ComponentActivity() {
             loading = true; error = ""
             app.servicesRepository.load()
             val profile = intent.getStringExtra(EXTRA_PROFILE).orEmpty()
-                .let { FilmRoozPerson.profileUrl(it, serviceUrl) }
+                .let { FilmRoozPerson.profileUrl(it, serviceUrl) } ?: knownProfile()
             if (profile == null) { showLibrary(); return@launch }
             val first = FilmRoozPerson.load(profile, 1, serviceUrl)
             if (first == null || first.credits.isEmpty()) {
@@ -123,7 +123,21 @@ class PersonActivity : ComponentActivity() {
         }
     }
 
-    /** Titles in the library that credit this name; for people FilmRooz does not list. */
+    /** The same person's FilmRooz profile from any other title already read on this device. */
+    private suspend fun knownProfile(): String? = withContext(Dispatchers.Default) {
+        val wanted = CanonicalText.normalizeTitle(name)
+        if (wanted.isBlank()) return@withContext null
+        val metadata = app.catalogRepository.titleMetadata.value.values.asSequence().flatMap { it.cast + it.directors }
+        val catalog = app.catalogRepository.section("filmrooz")?.let { it.all + it.popularSeries + it.curatedMovies }
+            .orEmpty().asSequence().flatMap { it.cast + it.directors }
+        (metadata + catalog).filter { "/archive/person/" in it.profileUrl && CanonicalText.normalizeTitle(it.name) == wanted }
+            .firstNotNullOfOrNull { FilmRoozPerson.profileUrl(it.profileUrl, serviceUrl) }
+    }
+
+    /**
+     * For people FilmRooz does not list, or when it does not answer: the library's own titles
+     * at once, then everything else they made. A title no source has cached opens as a search.
+     */
     private suspend fun showLibrary() {
         fromLibrary = true
         val wanted = CanonicalText.normalizeTitle(name)
@@ -145,6 +159,35 @@ class PersonActivity : ComponentActivity() {
         }
         entries = join(sortedMapOf(1 to credits))
         loading = false
+        loadingMore = true
+        val works = com.amin.tvos.data.PersonFilmography.load(
+            name, intent.getStringExtra(EXTRA_PERSON_ID).orEmpty(), intent.getStringExtra(EXTRA_FROM).orEmpty()
+        )
+        if (works.isNotEmpty()) {
+            val merged = withContext(Dispatchers.Default) {
+                val library = com.amin.tvos.data.PersonFilmography.Library(
+                    app.catalogRepository.sections.value, app.catalogRepository.titleMetadata.value
+                )
+                val known = credits.associateBy { "${it.item.kind}:${CanonicalText.normalizeTitle(it.item.title)}" }
+                val fromWorks = works.map { work ->
+                    // Without a year the name alone proves nothing, unless this same person is already
+                    // known to be in a title of that name and kind.
+                    val item = library.find(work) ?: if (work.year.isNotBlank()) null
+                        else listOf(work.title, work.persianTitle).filter { it.isNotBlank() }
+                            .firstNotNullOfOrNull { known["${work.kind}:${CanonicalText.normalizeTitle(it)}"]?.item }
+                    val key = item?.let { "${it.kind}:${CanonicalText.normalizeTitle(it.title)}" }
+                    // The first year of a series, not its latest season's, says when they played in it.
+                    known[key]?.let { it.copy(item = it.item.copy(year = work.year.ifBlank { it.item.year })) }
+                        ?: PersonCredit((item ?: com.amin.tvos.data.PersonFilmography.placeholder(work))
+                            .let { it.copy(year = work.year.ifBlank { it.year }) },
+                            role = if (work.directed) "کارگردان" else "", acted = work.acted, directed = work.directed)
+                }
+                val listed = fromWorks.mapTo(HashSet()) { it.item.contentUrl }
+                fromWorks + credits.filter { it.item.contentUrl !in listed }
+            }
+            entries = join(sortedMapOf(1 to merged))
+        }
+        loadingMore = false
     }
 
     private suspend fun join(pages: Map<Int, List<PersonCredit>>): List<Entry> = withContext(Dispatchers.Default) {
@@ -158,12 +201,19 @@ class PersonActivity : ComponentActivity() {
             val media = CrossSourceTitles.widen(credit.item, null, index, metadata, names)
             val dubbed = credit.item.hasPersianDub || media?.variants?.any { it.item.hasPersianDub } == true
             val elsewhere = media?.variants?.any { it.providerId != credit.item.serviceId } == true
-            Entry(credit, media, dubbed, credit.available || elsewhere, order++)
+            // Not in the cached lists is not the same as unavailable, but it cannot be promised either.
+            val cached = !credit.item.contentUrl.startsWith(com.amin.tvos.data.PersonFilmography.PLACEHOLDER)
+            Entry(credit, media.takeIf { cached }, dubbed, cached && credit.available || elsewhere, order++)
         }
     }
     private var indexCache: Pair<List<CatalogSection>, Map<String, List<CatalogItem>>>? = null
 
     private fun open(entry: Entry) {
+        val item = entry.credit.item
+        if (item.contentUrl.startsWith(com.amin.tvos.data.PersonFilmography.PLACEHOLDER)) {
+            startActivity(com.amin.tvos.ui.search.SearchActivity.intent(this, item.title))
+            return
+        }
         lifecycleScope.launch {
             val services = app.servicesRepository.services.value
             val media = entry.media ?: withContext(Dispatchers.Default) {
@@ -198,8 +248,9 @@ class PersonActivity : ComponentActivity() {
                 else -> true
             }
         }
-        val byYear = shown.groupBy { it.credit.item.year.ifBlank { "" } }
-            .toSortedMap(compareByDescending<String> { it.toIntOrNull() ?: -1 })
+        // One continuous list, newest first. A heading per year left one or two titles on the
+        // first screen, as if the person had only played in this year's title.
+        val ordered = shown.sortedWith(compareByDescending<Entry> { it.credit.item.year.toIntOrNull() ?: -1 }.thenBy { it.order })
         val years = all.mapNotNull { it.credit.item.year.toIntOrNull() }
         val jobs = listOfNotNull("بازیگر".takeIf { acted }, "کارگردان".takeIf { directed })
             .ifEmpty { listOfNotNull(if (intent.getBooleanExtra(EXTRA_DIRECTED, false)) "کارگردان" else "بازیگر") }
@@ -207,7 +258,7 @@ class PersonActivity : ComponentActivity() {
             jobs.joinToString(" و "),
             "${all.size} عنوان".takeIf { all.isNotEmpty() },
             years.takeIf { it.isNotEmpty() }?.let { "${it.min()} تا ${it.max()}" },
-            "از کتابخانهٔ آمینما".takeIf { fromLibrary && all.isNotEmpty() }
+            "${all.count { it.watchable }} عنوان آمادهٔ تماشا".takeIf { fromLibrary && all.any { !it.watchable } }
         ).joinToString(" · ")
         val firstCard = remember { FocusRequester() }
         var focusedOnce by remember { mutableStateOf(false) }
@@ -252,22 +303,15 @@ class PersonActivity : ComponentActivity() {
                 } else LazyVerticalGrid(columns = GridCells.Adaptive(128.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(10.dp), modifier = Modifier.weight(1f)) {
-                    val firstKey = byYear.values.firstOrNull()?.minByOrNull { it.order }?.credit?.item?.contentUrl
-                    byYear.forEach { (year, list) ->
-                        item(key = "year:$year", span = { GridItemSpan(maxLineSpan) }) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(top = 6.dp)) {
-                                Text(year.ifBlank { "بدون سال" }, color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-                                Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-                            }
-                        }
-                        items(list.sortedBy { it.order }, key = { it.credit.item.contentUrl }) { entry ->
-                            val focusTarget = if (entry.credit.item.contentUrl == firstKey) Modifier.focusRequester(firstCard) else Modifier
-                            val item = entry.credit.item.copy(hasPersianDub = entry.dubbed)
-                            CatalogCard(item, onClick = { open(entry) }, posterHeight = 166.dp, showKind = item.kind == CatalogKind.SERIES,
-                                footerLabel = footer(entry),
-                                modifier = focusTarget.alpha(if (entry.watchable) 1f else 0.5f))
-                        }
+                    val firstKey = ordered.first().credit.item.contentUrl
+                    items(ordered, key = { it.credit.item.contentUrl }) { entry ->
+                        val focusTarget = if (entry.credit.item.contentUrl == firstKey) Modifier.focusRequester(firstCard) else Modifier
+                        val item = entry.credit.item.copy(hasPersianDub = entry.dubbed,
+                            // On these small posters a second mark would cover «سریال».
+                            hasPersianSubtitle = false)
+                        CatalogCard(item, onClick = { open(entry) }, posterHeight = 166.dp, showKind = item.kind == CatalogKind.SERIES,
+                            footerLabel = listOf(item.year, footer(entry)).filter { it.isNotBlank() }.joinToString(" · "),
+                            modifier = focusTarget.alpha(if (entry.watchable) 1f else 0.62f))
                     }
                 }
             }
@@ -277,11 +321,12 @@ class PersonActivity : ComponentActivity() {
     /** One short line under the title: the character, the job, or else the IMDb score. */
     private fun footer(entry: Entry): String {
         val credit = entry.credit
+        if (credit.item.contentUrl.startsWith(com.amin.tvos.data.PersonFilmography.PLACEHOLDER)) return "جستجو در سایت‌ها"
         if (!entry.watchable) return "ناموجود"
         val character = credit.role.substringBefore(" (").substringBefore(" / ").trim()
         return when {
             credit.directed -> "کارگردان"
-            credit.acted && character.isNotBlank() -> "در نقش $character"
+            credit.acted && character.isNotBlank() -> character
             credit.role.isNotBlank() -> credit.role
             else -> credit.item.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty()
         }
@@ -298,11 +343,16 @@ class PersonActivity : ComponentActivity() {
         /** 15 pages = 120 titles; enough for any career without hammering the site. */
         private const val MAX_PAGES = 15
 
-        fun intent(context: Context, person: PersonRef, directed: Boolean): Intent =
+        private const val EXTRA_PERSON_ID = "personId"
+        private const val EXTRA_FROM = "personFromTitle"
+
+        fun intent(context: Context, person: PersonRef, directed: Boolean, fromTitle: String = ""): Intent =
             Intent(context, PersonActivity::class.java)
                 .putExtra(EXTRA_NAME, person.name)
                 .putExtra(EXTRA_PROFILE, person.profileUrl)
                 .putExtra(EXTRA_IMAGE, person.imageUrl)
+                .putExtra(EXTRA_PERSON_ID, person.providerId)
+                .putExtra(EXTRA_FROM, fromTitle)
                 .putExtra(EXTRA_DIRECTED, directed)
     }
 }

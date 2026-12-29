@@ -42,19 +42,17 @@ import com.amin.tvos.ui.theme.AminShapes
 
 /** Native, cache-only destinations. No per-card browser or startup reference parsing. */
 @Composable
-fun JourneyEntryRow(onOpen: (Boolean) -> Unit, onFocused: () -> Unit) {
-    SectionRow("یک سفر سینمایی شروع کن", listOf(false, true), key = { it }, showNavigation = false) { marvel ->
-        FocusableCard(Modifier.width(408.dp), onClick = { onOpen(marvel) },
-            onInteractionFocusChanged = { if (it) onFocused() }) {
-            JourneyBanner(marvel, compact = true)
-        }
+internal fun JourneyCard(marvel: Boolean, onOpen: (Boolean) -> Unit, onFocused: () -> Unit) {
+    FocusableCard(Modifier.width(330.dp), onClick = { onOpen(marvel) },
+        onInteractionFocusChanged = { if (it) onFocused() }) {
+        JourneyBanner(marvel, compact = true)
     }
 }
 
 @Composable
 private fun JourneyBanner(marvel: Boolean, compact: Boolean = false) {
     val context = LocalContext.current
-    val height = if (compact) 176.dp else 214.dp
+    val height = if (compact) 155.dp else 214.dp
     Box(Modifier.fillMaxWidth().height(height).background(SurfaceElevated)) {
         AsyncImage(
             model = ImageRequest.Builder(context)
@@ -62,7 +60,7 @@ private fun JourneyBanner(marvel: Boolean, compact: Boolean = false) {
                 .size(if (compact) 480 else 640).build(),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.align(Alignment.CenterEnd).width(if (compact) 188.dp else 264.dp).fillMaxHeight()
+            modifier = Modifier.align(Alignment.CenterEnd).width(if (compact) 150.dp else 264.dp).fillMaxHeight()
         )
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Ink, Ink.copy(alpha = .92f), Ink.copy(alpha = .05f)))))
         Column(Modifier.align(Alignment.CenterStart).padding(24.dp).fillMaxWidth(if (compact) .60f else .68f),
@@ -71,7 +69,7 @@ private fun JourneyBanner(marvel: Boolean, compact: Boolean = false) {
                 style = MaterialTheme.typography.labelMedium)
             Text(if (marvel) "سفر در دنیای مارول" else "ماراتون سینمایی",
                 color = TextPrimary, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium)
-            Text(if (marvel) "جهان‌ها و قهرمانان · به ترتیب انتشار" else "یک مجموعه، یک مسیر · فیلم و فصل کنار هم",
+            if (!compact) Text(if (marvel) "جهان‌ها و قهرمانان · به ترتیب انتشار" else "یک مجموعه، یک مسیر · فیلم و فصل کنار هم",
                 color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
         }
     }

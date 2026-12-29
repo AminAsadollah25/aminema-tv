@@ -56,6 +56,15 @@ internal fun InlineFilmRoozTrailer(
     )
 }
 
+/**
+ * Until a video's first frame the system draws a grey play sign over it; on the full-screen
+ * slideshow that filled the screen for a moment. One empty pixel takes its place.
+ */
+internal object NoVideoPoster : android.webkit.WebChromeClient() {
+    private val empty by lazy { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888) }
+    override fun getDefaultVideoPoster(): android.graphics.Bitmap = empty
+}
+
 private class TrailerWebView(context: Context) : WebView(context) {
     // A 1 GB box keeps the lighter 720p stream.
     private val maxTrailerHeight =
@@ -88,6 +97,7 @@ private class TrailerWebView(context: Context) : WebView(context) {
         // QA builds only (BuildConfig.DEBUG is false in the published APK).
         if (com.amin.tvos.BuildConfig.DEBUG) setWebContentsDebuggingEnabled(true)
         setBackgroundColor(Color.BLACK)
+        webChromeClient = NoVideoPoster
         isFocusable = false
         isFocusableInTouchMode = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

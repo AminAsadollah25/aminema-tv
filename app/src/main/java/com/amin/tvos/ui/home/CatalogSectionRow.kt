@@ -71,9 +71,9 @@ internal fun CatalogSectionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 12.dp)
+                .padding(start = 48.dp, end = 48.dp, top = 4.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             if (showFilters) {
                 Spacer(Modifier.width(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,15 +144,17 @@ internal fun CatalogSectionRow(
         } else {
             LazyRow(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(items, key = { it.contentUrl }) { item ->
-                    QuickPreviewSlot(item, quickPreview, 180.dp, 280.dp, reserveHeight = false) { target ->
+                    QuickPreviewSlot(item, quickPreview, CARD_WIDTH, CARD_HEIGHT, reserveHeight = false, compact = true) { target ->
                         CatalogCard(
                             item = item,
-                            modifier = target,
+                            modifier = target.width(CARD_WIDTH),
+                            posterHeight = POSTER_HEIGHT,
+                            compact = true,
                             showKind = showKind,
                             onClick = {
                                 quickPreview?.state?.dismiss()
@@ -168,6 +170,11 @@ internal fun CatalogSectionRow(
         }
     }
 }
+
+/** Two whole rows fit on one screen. */
+private val CARD_WIDTH = 98.dp
+private val POSTER_HEIGHT = 144.dp
+private val CARD_HEIGHT = 190.dp
 
 @Composable
 private fun RowRefreshButton(refreshing: Boolean, onRefresh: () -> Unit) {

@@ -79,13 +79,13 @@ private fun NewEpisodeCard(
     val context = LocalContext.current
     val picture = episode.imageUrl.ifBlank { episode.posterUrl }
     val model = remember(picture) {
-        ImageRequest.Builder(context).data(picture).size(560, 315).crossfade(180).build()
+        ImageRequest.Builder(context).data(picture).size(420, 236).crossfade(180).build()
     }
     // The clickable recognises a long press for touch and mouse only. With the remote, a held OK
     // repeats; which action it was is decided on release, so nothing starts twice.
     val held = remember { booleanArrayOf(false) }
     FocusableCard(
-        modifier = Modifier.width(270.dp).onPreviewKeyEvent { event ->
+        modifier = Modifier.width(188.dp).onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) held[0] = event.nativeKeyEvent.repeatCount > 0
             false
         },
@@ -98,19 +98,19 @@ private fun NewEpisodeCard(
         onLongClick = onLongClick,
         onInteractionFocusChanged = { if (it) onFocused() }
     ) { _ ->
-        Column(Modifier.padding(bottom = 10.dp)) {
+        Column(Modifier.padding(bottom = 8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(SurfaceElevated)) {
                 AsyncImage(model, episode.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (episode.isFinal) Text(
-                    "قسمت آخر", color = Color.White, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp).clip(AminShapes.Small)
-                        .background(CinemaRed).padding(horizontal = 10.dp, vertical = 4.dp)
+                    "قسمت آخر", color = Color.White, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.TopStart).padding(7.dp).clip(AminShapes.Small)
+                        .background(CinemaRed).padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
-            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 9.dp), Arrangement.spacedBy(2.dp)) {
-                Text(episode.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 7.dp), Arrangement.spacedBy(1.dp)) {
+                Text(episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(newEpisodeLabel(episode) + "  •  " + publishedDay(episode.publishedAt, now),
-                    style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

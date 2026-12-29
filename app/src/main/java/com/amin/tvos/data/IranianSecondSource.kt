@@ -29,6 +29,18 @@ internal object IranianSecondSource {
         return item.copy(sourceVariants = item.sourceVariants.ifEmpty { listOf(variant(own)) } + variant(other))
     }
 
+    /** The other way round: ParsiFlix's record of a FarsiLand series, when both are known to match. */
+    fun mainPage(item: CatalogItem, sections: List<CatalogSection>): CatalogItem? {
+        if (item.serviceId != SECOND || item.kind != CatalogKind.SERIES) return null
+        return sections.firstOrNull { it.serviceId == MAIN }?.let { it.series.asSequence() + it.all }.orEmpty()
+            .filter { it.kind == CatalogKind.SERIES }
+            .firstOrNull { main ->
+                IranianVerifiedPairs.matches(main, item) || !IranianVerifiedPairs.isPaired(main) &&
+                    !IranianVerifiedPairs.isPaired(item) && find(main, sections)
+                        ?.let { ContentMetadataPolicy.isSameTopLevelPage(it.contentUrl, item.contentUrl) } == true
+            }
+    }
+
     fun find(item: CatalogItem, sections: List<CatalogSection>): CatalogItem? {
         val listed = sections.firstOrNull { it.serviceId == SECOND }
             ?.let { it.series.asSequence() + it.all }.orEmpty()

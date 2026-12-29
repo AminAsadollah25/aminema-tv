@@ -1,5 +1,9 @@
 package com.amin.tvos.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.unit.Dp
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContent
@@ -115,17 +119,24 @@ import com.amin.tvos.ui.metadata.toPersianMetadataLabel
 import com.amin.tvos.ui.spotlight.EpisodeLoader
 import com.amin.tvos.ui.spotlight.SeriesHeroActions
 import com.amin.tvos.ui.spotlight.SpotlightButton
+import com.amin.tvos.ui.spotlight.persianDigits
 import com.amin.tvos.ui.theme.AminShapes
 import com.amin.tvos.ui.theme.CinemaRed
 import kotlinx.coroutines.delay
 
-/** One showcase moment: a provider's own editorial pick, Iranian and world picks alternating. */
-internal data class ShowcaseSlide(val id: String, val eyebrow: String, val item: SpotlightItem)
+/** One showcase moment: a world pick, or the newest episode of an Iranian series. */
+internal data class ShowcaseSlide(
+    val id: String,
+    val eyebrow: String,
+    val item: SpotlightItem,
+    /** Set on an episode slide; its main button plays exactly this episode. */
+    val newEpisode: com.amin.tvos.data.NewEpisode? = null
+)
 
 /**
- * The editorial picks as one framed slideshow at the top of Home. It is deliberately a card
- * inside the page (margins, rounded corners, the top bar above it and the next row peeking
- * below), never a full-screen takeover; its trailer plays only inside the frame.
+ * The editorial picks as the first screen of Home: picture and trailer fill the whole screen,
+ * uncropped, like a background. The top bar and [foot] (the «دم دستت» row, drawn by Home over
+ * the dark lower part) lie on it; text and buttons stand above the row on the reading side.
  *
  * Slides change with a slow zoom-and-fade, a soft light sweep across the frame, and the text
  * arriving line by line. World picks play their FilmRooz trailer (muted) after a short look
@@ -142,8 +153,15 @@ internal fun HomeShowcase(
     onPlayMovie: (SpotlightItem) -> Unit,
     onPlayEpisode: (SpotlightItem, Episode, Season, SeriesEdition) -> Unit,
     onOpenEpisodes: (SpotlightItem) -> Unit,
+    onPlayNewEpisode: (com.amin.tvos.data.NewEpisode) -> Unit,
     onSlideChanged: (SpotlightItem) -> Unit,
     onFocused: () -> Unit,
+    /** Room at the bottom kept free for the row lying over the picture. */
+    foot: Dp,
+    /** The viewer is in that row: the slide holds, darker and silent. */
+    dimmed: Boolean,
+    /** Focus target that hands on to the main button, for coming up from the row. */
+    entry: FocusRequester,
     modifier: Modifier = Modifier
 ) {
     if (slides.isEmpty()) return
@@ -164,6 +182,9 @@ internal fun HomeShowcase(
     val wholeFrame = remember { WholeFrameResponder() }
     // A key press inside the frame restarts the slide clock, so it never moves under the viewer.
     var interaction by remember { mutableIntStateOf(0) }
+    // Home puts the remote on the main button by itself when it opens; the slideshow keeps
+    // running until the viewer really uses it.
+    val held = focusInside && interaction > 0
     fun step(n: Int) { index = (index + n + slides.size) % slides.size }
     fun go(n: Int) { step(n); interaction++ }
 
@@ -184,6 +205,9 @@ internal fun HomeShowcase(
     var trailerReady by remember(slide.id) { mutableStateOf(false) }
     var trailerDone by remember(slide.id) { mutableStateOf(false) }
     var muted by remember(slide.id) { mutableStateOf(true) }
+    // The synopsis is read first, then leaves the picture to the trailer.
+    var quiet by remember(slide.id) { mutableStateOf(false) }
+    LaunchedEffect(trailerReady) { if (trailerReady) { delay(SYNOPSIS_MS); quiet = true } else quiet = false }
     val trailerAlpha by animateFloatAsState(if (trailerReady) 1f else 0f, tween(700), label = "showcaseTrailer")
     LaunchedEffect(slide.id, active, trailerUrl) {
         if (!active) { playTrailer = false; trailerReady = false; return@LaunchedEffect }
@@ -193,9 +217,9 @@ internal fun HomeShowcase(
     // Slide clock: a running fill on the active dot. It waits while a trailer plays.
     val clock = remember { Animatable(0f) }
     // While the viewer is inside the frame the slide holds still: buttons never change under them.
-    LaunchedEffect(slide.id, active, interaction, trailerReady, trailerDone, playTrailer, focusInside) {
+    LaunchedEffect(slide.id, active, interaction, trailerReady, trailerDone, playTrailer, held, dimmed) {
         clock.snapTo(0f)
-        if (!active || slides.size < 2 || focusInside) return@LaunchedEffect
+        if (!active || slides.size < 2 || held || dimmed) return@LaunchedEffect
         if (playTrailer && !trailerDone) return@LaunchedEffect
         clock.animateTo(1f, tween(if (trailerDone) 1_200 else SLIDE_MS, easing = LinearEasing))
         step(+1)
@@ -205,12 +229,13 @@ internal fun HomeShowcase(
     val editions = remember { mutableStateMapOf<String, List<SeriesEdition>>() }
     var loadingEpisodes by remember(slide.id) { mutableStateOf(false) }
     var episodesFailed by remember(slide.id) { mutableStateOf(false) }
-    val nativeEpisodes = item.kind == CatalogKind.SERIES && item.serviceId in NATIVE_EPISODES
+    // An episode slide already knows what it plays, so no list is loaded for it.
+    val nativeEpisodes = slide.newEpisode == null && item.kind == CatalogKind.SERIES && item.serviceId in NATIVE_EPISODES
     val activity = context as? ComponentActivity
     var wantEpisodes by remember(slide.id) { mutableStateOf(false) }
-    LaunchedEffect(slide.id, focusInside, active, wantEpisodes) {
+    LaunchedEffect(slide.id, held, active, wantEpisodes) {
         if (activity == null || !nativeEpisodes || !active || item.contentUrl in editions) return@LaunchedEffect
-        if (!wantEpisodes) { if (!focusInside) return@LaunchedEffect; delay(900) }
+        if (!wantEpisodes) { if (!held) return@LaunchedEffect; delay(900) }
         loadingEpisodes = true
         val loader = EpisodeLoader(activity, activity.application as AminTvApp,
             onLoaded = { list -> editions[item.contentUrl] = list; loadingEpisodes = false },
@@ -262,13 +287,9 @@ internal fun HomeShowcase(
 
     Box(
         modifier
-            .fillMaxWidth()
-            .height(SHOWCASE_HEIGHT)
-            // Its own solid ground. The art and the trailer fade out at their edges; without
-            // this, the page backdrop behind the list (the last focused card's poster) showed
-            // through those fades and lay over the slide's picture and trailer. Only the last
-            // strip fades, so the frame still runs into the rows without a hard line.
-            .background(Brush.verticalGradient(0f to PAGE, 0.86f to PAGE, 1f to PAGE.copy(alpha = 0f)))
+            .fillMaxSize()
+            // Its own solid ground, so nothing behind the list can show through a fade.
+            .background(PAGE)
             // A focused button asks the list to scroll it into view, which nudged the frame
             // up and cut off its top. Any such request is answered with the whole frame.
             .bringIntoViewResponder(wholeFrame)
@@ -320,39 +341,30 @@ internal fun HomeShowcase(
                 true
             }
     ) {
-        // Ambient light: the picture's colour, strongest under the picture, fading into the page.
-        Box(Modifier.fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
-                    blendMode = BlendMode.DstIn)
-            }
-            .drawBehind {
+        // Poster-only art fills the far side in the picture's own colour; wide art fills it all.
+        val wide = item.backdropUrl.isNotBlank() || promo.backdrop.isNotBlank()
+        if (!wide) Box(Modifier.fillMaxSize().drawBehind {
             val centre = Offset(if (rtl) size.width * 0.28f else size.width * 0.72f, size.height * 0.42f)
             drawRect(Brush.radialGradient(
                 listOf(glow.copy(alpha = 0.55f), glow.copy(alpha = 0.18f), Color.Transparent),
                 center = centre, radius = size.width * 0.62f
             ))
         })
-        // Picture on the far side, melting into the page on its reading edge and at the bottom.
         Box(
-            Modifier.align(Alignment.CenterEnd).fillMaxWidth(ART_WIDTH).fillMaxHeight()
-                // The trailer fades out at its edges, so the picture must leave as it arrives;
-                // otherwise it stays visible, half transparent, through those fades.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 1f - trailerAlpha }
+            Modifier.align(Alignment.CenterEnd).fillMaxWidth(if (wide) 1f else ART_WIDTH).fillMaxHeight()
+                // The picture leaves completely as the trailer arrives; none of it stays behind.
+                .graphicsLayer {
+                    alpha = 1f - trailerAlpha
+                    if (!wide) compositingStrategy = CompositingStrategy.Offscreen
+                }
                 .drawWithContent {
                     drawContent()
-                    drawRect(
+                    if (!wide) drawRect(
                         Brush.horizontalGradient(
                             if (rtl) listOf(Color.Black, Color.Black, Color.Transparent)
                             else listOf(Color.Transparent, Color.Black, Color.Black),
                             startX = 0f, endX = size.width
                         ), blendMode = BlendMode.DstIn
-                    )
-                    drawRect(
-                        Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent),
-                        blendMode = BlendMode.DstIn
                     )
                 }
         ) {
@@ -380,30 +392,15 @@ internal fun HomeShowcase(
                 )
             }
         }
-        // Trailer layer. It spans the whole frame, like the info page's trailer, so the D-pad
-        // search never sees the web view as a neighbour of a button; a mask fades it out on
-        // the reading side so the text keeps its contrast.
+        // Trailer layer: the whole 16:9 screen, nothing cut off. Spanning everything also keeps
+        // the D-pad search from seeing the web view as a neighbour of a button.
         if (active && playTrailer && trailerUrl.isNotBlank()) BoxWithConstraints(
-            Modifier.fillMaxSize().padding(bottom = 10.dp).clipToBounds()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = trailerAlpha }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        Brush.horizontalGradient(
-                            if (rtl) listOf(Color.Black, Color.Black, Color.Black.copy(alpha = 0.35f), Color.Transparent)
-                            else listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f), Color.Black, Color.Black)
-                        ), blendMode = BlendMode.DstIn
-                    )
-                    drawRect(
-                        Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
+            Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = trailerAlpha }
         ) {
             InlineFilmRoozTrailer(
                 url = trailerUrl,
                 serviceUrl = trailerServiceUrl,
-                muted = muted,
+                muted = muted || dimmed,
                 onReady = { trailerReady = true },
                 onFailed = { playTrailer = false; trailerReady = false; trailerDone = true },
                 onFinished = { trailerReady = false; trailerDone = true; playTrailer = false },
@@ -412,10 +409,24 @@ internal fun HomeShowcase(
                     .requiredSize(maxWidth, maxOf(maxHeight, maxWidth * 9f / 16f))
             )
         }
+        // Shade for reading: under the top bar, behind the text, and under the row at the foot.
+        val shade by animateFloatAsState(if (dimmed) 0.55f else 0f, tween(350), label = "showcaseShade")
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.verticalGradient(0f to PAGE.copy(alpha = 0.72f), 0.2f to Color.Transparent))
+            val side = listOf(PAGE.copy(alpha = 0.8f), PAGE.copy(alpha = 0.45f), Color.Transparent)
+            drawRect(if (rtl) Brush.horizontalGradient(side.reversed(), startX = size.width * 0.4f, endX = size.width)
+                else Brush.horizontalGradient(side, startX = 0f, endX = size.width * 0.6f))
+            val footPart = 1f - foot.toPx() / size.height
+            drawRect(Brush.verticalGradient(
+                (footPart - 0.22f) to Color.Transparent, footPart to PAGE.copy(alpha = 0.62f), 1f to PAGE.copy(alpha = 0.96f)))
+            if (shade > 0f) drawRect(PAGE.copy(alpha = shade))
+        })
         // Entry guard: a full-frame, invisible target that the D-pad finds first when coming
         // up from the rows, and that hands focus straight to the main action.
         Box(
-            Modifier.matchParentSize()
+            // It ends above the row, or the D-pad would not count it as lying above a card there.
+            Modifier.matchParentSize().padding(bottom = foot)
+                .focusRequester(entry)
                 .focusProperties { canFocus = !focusInside }
                 .onFocusChanged { if (it.isFocused) runCatching { primaryFocus.requestFocus() } }
                 .focusable()
@@ -429,7 +440,7 @@ internal fun HomeShowcase(
             translationX = (1f - eased) * 40.dp.toPx() * fromSide
         }
         Column(
-            Modifier.align(Alignment.CenterStart).fillMaxWidth(0.52f).padding(start = 56.dp, end = 8.dp, top = 96.dp, bottom = 40.dp),
+            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.52f).padding(start = 56.dp, end = 8.dp, bottom = foot + 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.arrive(0), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -439,16 +450,21 @@ internal fun HomeShowcase(
             }
             Text(item.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black,
-                    textDirection = TextDirection.Content, fontSize = 46.sp, lineHeight = 52.sp),
+                    textDirection = TextDirection.Content, fontSize = 38.sp, lineHeight = 44.sp),
                 modifier = Modifier.arrive(1))
             Text(metaLine(item), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.arrive(2))
-            if (item.summary.isNotBlank()) Text(
-                item.summary, color = Color.White.copy(alpha = 0.86f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                modifier = Modifier.arrive(3).graphicsLayer { alpha = 1f - 0.4f * trailerAlpha }
-            )
-            Spacer(Modifier.height(6.dp))
+            // The synopsis makes way for the trailer; the name and the buttons stay.
+            AnimatedVisibility(item.summary.isNotBlank() && !quiet,
+                enter = fadeIn(tween(400)) + expandVertically(tween(400)),
+                exit = fadeOut(tween(600)) + shrinkVertically(tween(700))) {
+                Text(
+                    item.summary, color = Color.White.copy(alpha = 0.86f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    modifier = Modifier.arrive(3)
+                )
+            }
+            Spacer(Modifier.height(2.dp))
             Row(Modifier.arrive(4), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (nativeEpisodes && episodePhase != 0) SeriesHeroActions(
                     contentKey = item.contentUrl,
@@ -462,13 +478,15 @@ internal fun HomeShowcase(
                     onRetry = { episodesFailed = false; editions.remove(item.contentUrl) },
                     failureLabel = "انتخاب قسمت"
                 ) else SpotlightButton(
-                    text = if (item.kind == CatalogKind.SERIES) "انتخاب قسمت" else "تماشا",
-                    icon = { Icon(if (item.kind == CatalogKind.SERIES) Icons.AutoMirrored.Filled.List else Icons.Filled.PlayArrow,
+                    text = slide.newEpisode?.let { "پخش " + it.label.persianDigits() }
+                        ?: if (item.kind == CatalogKind.SERIES) "انتخاب قسمت" else "تماشا",
+                    icon = { Icon(if (item.kind == CatalogKind.SERIES && slide.newEpisode == null) Icons.AutoMirrored.Filled.List else Icons.Filled.PlayArrow,
                         contentDescription = null, modifier = Modifier.size(24.dp)) },
                     primary = true,
                     modifier = primaryModifier,
                     onClick = {
                         when {
+                            slide.newEpisode != null -> onPlayNewEpisode(slide.newEpisode)
                             item.kind != CatalogKind.SERIES -> onPlayMovie(item)
                             nativeEpisodes -> wantEpisodes = true
                             else -> onOpenEpisodes(item)
@@ -494,11 +512,11 @@ internal fun HomeShowcase(
         // only reachable from inside, so coming in from above or below lands on the actions.
         val arrowFocus = otherModifier.focusProperties { canFocus = focusInside }
         ShowcaseArrow(Icons.Filled.ChevronLeft, if (rtl) "بعدی" else "قبلی", arrowFocus.then(slot(if (rtl) SLOT_LAST_ARROW else SLOT_FIRST_ARROW)),
-            Modifier.align(Alignment.CenterStart).padding(top = 96.dp)) { go(if (rtl) +1 else -1) }
+            Modifier.align(Alignment.CenterStart).padding(top = 96.dp, bottom = foot)) { go(if (rtl) +1 else -1) }
         ShowcaseArrow(Icons.Filled.ChevronRight, if (rtl) "قبلی" else "بعدی", arrowFocus.then(slot(if (rtl) SLOT_FIRST_ARROW else SLOT_LAST_ARROW)),
-            Modifier.align(Alignment.CenterEnd).padding(top = 96.dp)) { go(if (rtl) -1 else +1) }
+            Modifier.align(Alignment.CenterEnd).padding(top = 96.dp, bottom = foot)) { go(if (rtl) -1 else +1) }
         Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 60.dp, bottom = foot + 32.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             slides.forEachIndexed { i, _ ->
@@ -507,7 +525,7 @@ internal fun HomeShowcase(
                 Box(Modifier.width(width.dp).height(7.dp).clip(RoundedCornerShape(4.dp))
                     .background(Color.White.copy(alpha = if (current) 0.3f else 0.35f))) {
                     if (current) Box(Modifier.fillMaxHeight().fillMaxWidth(
-                        if (playTrailer && !trailerDone || focusInside) 1f else clock.value.coerceIn(0.05f, 1f)
+                        if (playTrailer && !trailerDone || held || dimmed) 1f else clock.value.coerceIn(0.05f, 1f)
                     ).background(Color.White))
                 }
             }
@@ -573,7 +591,7 @@ private fun filmRoozPage(item: SpotlightItem): String =
     else (item.sourceVariants.firstOrNull { it.providerId == "filmrooz" && it.item.kind == item.kind }
         ?: item.sourceVariants.firstOrNull { it.providerId == "filmrooz" })?.item?.contentUrl.orEmpty()
 
-internal val SHOWCASE_HEIGHT = 438.dp
+private const val SYNOPSIS_MS = 3_500L
 private const val ART_WIDTH = 0.76f
 private const val SLOT_FIRST_ARROW = 0
 private const val SLOT_PRIMARY = 1
@@ -592,7 +610,7 @@ private class LostAt { var value: Long = 0L }
 
 /** Answers every bring-into-view request from inside the slideshow with the whole frame. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private class WholeFrameResponder : androidx.compose.foundation.relocation.BringIntoViewResponder {
+internal class WholeFrameResponder : androidx.compose.foundation.relocation.BringIntoViewResponder {
     var size: androidx.compose.ui.unit.IntSize = androidx.compose.ui.unit.IntSize.Zero
     override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect) =
         if (size == androidx.compose.ui.unit.IntSize.Zero) localRect

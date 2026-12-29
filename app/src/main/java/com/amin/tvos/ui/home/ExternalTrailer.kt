@@ -79,6 +79,7 @@ private class ExternalTrailerWebView(context: Context) : WebView(context) {
         this.page = page
         if (com.amin.tvos.BuildConfig.DEBUG) setWebContentsDebuggingEnabled(true)
         setBackgroundColor(Color.BLACK)
+        webChromeClient = NoVideoPoster
         isFocusable = false
         isFocusableInTouchMode = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

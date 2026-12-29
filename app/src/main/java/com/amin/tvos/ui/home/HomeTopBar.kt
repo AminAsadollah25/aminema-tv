@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.amin.tvos.R
 import com.amin.tvos.ui.components.GlassBar
 import com.amin.tvos.ui.components.GlassBarDivider
@@ -44,6 +46,8 @@ fun HomeTopBar(
     syncing: Boolean,
     onSync: () -> Unit,
     onSettings: () -> Unit,
+    onMore: () -> Unit,
+    moreModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -66,7 +70,7 @@ fun HomeTopBar(
             Text("AMINEMA", style = MaterialTheme.typography.headlineMedium, maxLines = 1)
             Text(
                 "سینمای فارسی‌زبانان کهکشان",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                 color = CinemaRed,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -82,6 +86,7 @@ fun HomeTopBar(
             }
             GlassBarItem(Icons.Filled.Search, "جستجو", text = "جستجو", onClick = onSearch)
             GlassBarItem(Icons.Filled.SmartDisplay, "پخش زنده", text = "پخش زنده", onClick = onLiveTv)
+            GlassBarItem(Icons.Filled.GridView, "بیشتر", moreModifier, text = "بیشتر", onClick = onMore)
             GlassBarItem(
                 Icons.Filled.Sync, "بروزرسانی آرشیوها",
                 iconTint = if (syncing) CinemaRed else null, onClick = onSync

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.foundation.layout.widthIn
@@ -159,6 +160,7 @@ fun SpotlightScreen(
     onAction: (SpotlightAction) -> Unit
 ) {
     val primaryFocus = remember { FocusRequester() }
+    val castFocus = remember { FocusRequester() }
     // Keyed to the title (canonical id) rather than the playback page, so a source switch does
     // not re-run the initial focus pass and pull focus off the source button.
     var primaryActionReady by remember(item.canonicalId.ifBlank { item.contentUrl }) { mutableStateOf(false) }
@@ -276,7 +278,12 @@ fun SpotlightScreen(
         if (heroSettled && userMoved) return@LaunchedEffect
         delay(150L)
         contentVisibleState.targetState = true
-        if (!primaryActionReady || metadataLoading) return@LaunchedEffect
+        if (!primaryActionReady) return@LaunchedEffect
+        if (metadataLoading) {
+            // A slow site must not leave the remote on the Back button meanwhile.
+            if (!userMoved) runCatching { primaryFocus.requestFocus() }
+            return@LaunchedEffect
+        }
         // AnimatedVisibility does not attach its focus node on the first composition.
         // Metadata can also make the focused button move and auto-scroll the whole Hero.
         // Wait for the stable layout, restore its top, then focus without opening mid-page.
@@ -637,11 +644,26 @@ fun SpotlightScreen(
                                                 }
                                             }
                                             // Same width as the synopsis: clear of the poster.
-                                            HeroCredits(item, onOpenPerson, Modifier.padding(top = 16.dp).fillMaxWidth(0.64f))
+                                            HeroCredits(item, onOpenPerson, Modifier.padding(top = 16.dp).fillMaxWidth(0.64f)
+                                                .focusRequester(castFocus).focusGroup())
                                         }
                                     }
                                     Spacer(Modifier.height(22.dp))
                                     Row(
+                                        // Up from the buttons goes to the cast just above them. The
+                                        // geometric search jumped over it to the Back button, and under
+                                        // a playing trailer the cast is still hidden when Up is pressed.
+                                        modifier = Modifier.onPreviewKeyEvent { event ->
+                                            val hasPeople = onOpenPerson != null && (item.cast + item.directors).any { it.name.isNotBlank() }
+                                            if (event.key != Key.DirectionUp || !hasPeople) false
+                                            else {
+                                                if (event.type == KeyEventType.KeyDown) coroutineScope.launch {
+                                                    if (immersive) kotlinx.coroutines.delay(320)
+                                                    runCatching { castFocus.requestFocus() }
+                                                }
+                                                true
+                                            }
+                                        },
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {

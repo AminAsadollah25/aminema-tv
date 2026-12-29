@@ -65,6 +65,7 @@ class AminTvApp : Application(), coil.ImageLoaderFactory {
     val settingsRepository by lazy { SettingsRepository(this) }
     val updateRepository by lazy { UpdateRepository(this) }
     val newEpisodesRepository by lazy { com.amin.tvos.data.NewEpisodesRepository(this) }
+    val shelfRepository by lazy { com.amin.tvos.data.ShelfRepository(this) }
     /** Short saves that must finish after their screen has closed. */
     val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     val journeyLookupRepository by lazy { com.amin.tvos.data.JourneyLookupRepository(this) }

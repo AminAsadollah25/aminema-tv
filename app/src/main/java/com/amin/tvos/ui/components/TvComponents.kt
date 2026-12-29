@@ -571,9 +571,9 @@ fun <T> SectionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 12.dp)
+                .padding(start = 48.dp, end = 48.dp, top = 6.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
             if (showNavigation) {
                 RailNavigationControls(listState, items.size)
@@ -581,8 +581,8 @@ fun <T> SectionRow(
         }
         LazyRow(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(items, key = key) { item -> content(item) }

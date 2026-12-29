@@ -41,6 +41,19 @@ class IranianSecondSourceTest {
         assertNull(second(parsi("9999", "وحشی", "2026"), lists(farsi("vahshi", "وحشی", "2025"))))
     }
 
+    @Test fun theMainPageOfAFarsiLandSeriesIsFoundTheSameWay() {
+        val vahshi = CatalogItem(title = "وحشی", kind = CatalogKind.SERIES,
+            contentUrl = "https://app.parsiflix.com/medias/series/179", serviceId = "parsiflix")
+        val fresh = CatalogItem(title = "سریال تازه", kind = CatalogKind.SERIES,
+            contentUrl = "https://app.parsiflix.com/medias/series/9999", serviceId = "parsiflix", year = "2026")
+        val second = farsi("new", "سریال تازه", "2026")
+        val sections = lists(second, farsi("vahshi", "وحشی", "2025")) + CatalogSection("parsiflix", series = listOf(fresh, vahshi))
+        assertEquals(vahshi, IranianSecondSource.mainPage(farsi("vahshi", "وحشی", "2025"), sections))
+        assertEquals(fresh, IranianSecondSource.mainPage(second, sections))
+        assertNull(IranianSecondSource.mainPage(farsi("other", "سریال تازه", "2010"), sections))
+        assertNull(IranianSecondSource.mainPage(vahshi, sections))
+    }
+
     @Test fun moviesAndOtherSitesAreLeftAlone() {
         val movie = parsi("179", "وحشی").copy(kind = CatalogKind.MOVIE)
         assertSame(movie, IranianSecondSource.attach(movie, emptyList(), emptyMap()))

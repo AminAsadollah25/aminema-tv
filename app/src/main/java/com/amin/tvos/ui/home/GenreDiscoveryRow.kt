@@ -47,22 +47,25 @@ private object GenreAtlasCache {
 
 /** One shared ~6MB atlas, decoded off Main only when this lazy Home row is composed. */
 @Composable
-fun GenreDiscoveryRow(onSelect: (DiscoveryCategory) -> Unit, onFocused: () -> Unit) {
+fun GenreDiscoveryRow(onSelect: (DiscoveryCategory) -> Unit, onOpenJourney: (Boolean) -> Unit, onFocused: () -> Unit) {
     val resources = LocalContext.current.resources
     val atlas by produceState<ImageBitmap?>(GenreAtlasCache.peek(), resources) {
         value = withContext(Dispatchers.IO) {
             GenreAtlasCache.load(resources)
         }
     }
-    SectionRow(title = "امروز چه حال‌وهوایی داری؟", items = DiscoveryCategory.entries.filter { it != DiscoveryCategory.MARATHON },
-        key = { it.name }) { category ->
+    // The two journeys lead, then the moods; a journey is keyed by its own Boolean (Marvel or not).
+    val entries = listOf<Any>(false, true) + DiscoveryCategory.entries.filter { it != DiscoveryCategory.MARATHON }
+    SectionRow(title = "امروز چه حال‌وهوایی داری؟", items = entries, key = { it.toString() }) { entry ->
+        if (entry is Boolean) { JourneyCard(entry, onOpenJourney, onFocused); return@SectionRow }
+        val category = entry as DiscoveryCategory
         FocusableCard(
-            modifier = Modifier.width(188.dp).semantics { contentDescription = category.label },
+            modifier = Modifier.width(150.dp).semantics { contentDescription = category.label },
             onClick = { onSelect(category) },
             onInteractionFocusChanged = { if (it) onFocused() }
         ) {
             Column {
-                Canvas(Modifier.fillMaxWidth().height(146.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(116.dp)) {
                     atlas?.let { image ->
                         // The atlas has baked gutters, not equal edge-to-edge cells.
                         // Crop the actual illustration bounds (1448x1086 reference),
@@ -89,7 +92,7 @@ fun GenreDiscoveryRow(onSelect: (DiscoveryCategory) -> Unit, onFocused: () -> Un
                 }
                 Text(category.label, color = TextPrimary, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
             }
         }
     }

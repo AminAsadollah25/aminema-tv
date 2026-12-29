@@ -117,7 +117,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         onDone()
     }
 
-    fun clearHistory() = viewModelScope.launch { libraryRepo.clearHistory() }
+    fun clearHistory() = viewModelScope.launch {
+        libraryRepo.clearHistory()
+        getApplication<AminTvApp>().shelfRepository.clear()
+    }
 
     /** Manual check publishes into the application-scoped banner shared with Home. */
     fun checkForUpdate(onResult: (ReleaseInfo?) -> Unit) =

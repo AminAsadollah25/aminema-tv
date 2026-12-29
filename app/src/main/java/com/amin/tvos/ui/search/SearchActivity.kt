@@ -1,5 +1,12 @@
 package com.amin.tvos.ui.search
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextOverflow
+import com.amin.tvos.data.Shelf
+import com.amin.tvos.data.ShelfData
+import com.amin.tvos.data.ShelfTitle
+import com.amin.tvos.data.model.CatalogItem
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
@@ -115,6 +122,10 @@ class SearchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideSystemUi()
 
+        if (savedInstanceState == null) intent.getStringExtra(EXTRA_QUERY)?.take(60)?.let {
+            query = it
+            persianLayout = isPersian(it)
+        }
         root = FrameLayout(this)
 
         val compose = ComposeView(this).apply {
@@ -141,10 +152,12 @@ class SearchActivity : ComponentActivity() {
         // In that case a plain finish() returns to the TV launcher. Both remote Back and the
         // visible button therefore use the same guaranteed Home fallback.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = returnToHome()
+            // Opened from a person's page, Back returns there.
+            override fun handleOnBackPressed() = if (intent.hasExtra(EXTRA_QUERY)) finish() else returnToHome()
         })
 
         lifecycleScope.launch {
+            app.shelfRepository.load()
             app.servicesRepository.load()
             app.catalogRepository.load()
         }
@@ -288,6 +301,7 @@ class SearchActivity : ComponentActivity() {
     }
 
     private fun open(media: CanonicalMedia) {
+        rememberQuery()
         val representative = media.representative
         val selectedVariant = media.variants.firstOrNull {
             ContentMetadataPolicy.isSameTopLevelPage(
@@ -322,9 +336,66 @@ class SearchActivity : ComponentActivity() {
                         app.servicesRepository.findById(selectedVariant.providerId)?.directPlay != null,
                     canonicalId = media.canonicalId,
                     sourceVariants = media.variants
-                )
+                ),
+                fromSearch = true
             )
         )
+    }
+
+    /** Only a search that led somewhere is worth keeping, not every half-typed word. */
+    private fun rememberQuery() {
+        val asked = query
+        app.backgroundScope.launch { app.shelfRepository.searched(asked) }
+    }
+
+    private fun openAgain(title: ShelfTitle) {
+        val cached = app.catalogRepository.sections.value.asSequence()
+            .flatMap { it.all.asSequence() + it.movies + it.series + it.popularSeries + it.curatedMovies }
+            .firstOrNull { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) == title.url }
+        val item = title.item ?: SpotlightItem(
+            title = title.title, kind = title.kind, contentUrl = title.contentUrl,
+            posterUrl = title.posterUrl.ifBlank { cached?.posterUrl.orEmpty() }, serviceId = title.serviceId,
+            year = cached?.year.orEmpty(), primaryAction = title.kind.defaultSpotlightAction(),
+            directPlay = title.kind == CatalogKind.MOVIE &&
+                app.servicesRepository.findById(title.serviceId)?.directPlay != null)
+        startActivity(SpotlightActivity.intent(this, item))
+    }
+
+    /** Before anything is typed: the last searches, and the titles opened last. */
+    @Composable
+    private fun StartSuggestions(shelf: ShelfData) {
+        val opened = remember(shelf) {
+            shelf.titles.filter { it.openedAt > 0L }.sortedByDescending { it.openedAt }
+                .distinctBy { Shelf.key(it.kind, it.title) }.take(12)
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (shelf.searches.isNotEmpty()) Row(
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("جستجوهای آخر", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    shelf.searches.take(5).forEach { past ->
+                        FocusableCard(shape = AminShapes.Control, onClick = { query = past; persianLayout = isPersian(past) }) {
+                            Text(past, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.widthIn(max = 160.dp).padding(horizontal = 14.dp, vertical = 7.dp))
+                        }
+                    }
+                }
+                if (opened.isNotEmpty()) {
+                    Text("آخرین عنوان‌هایی که باز کردی", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(opened, key = { it.url }) { title ->
+                            CatalogCard(
+                                item = CatalogItem(title = title.title, kind = title.kind, contentUrl = title.contentUrl,
+                                    posterUrl = title.posterUrl, serviceId = title.serviceId, year = title.item?.year.orEmpty()),
+                                posterHeight = 118.dp, showKind = false, compact = true,
+                                onClick = { openAgain(title) }, modifier = Modifier.width(80.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Composable
@@ -425,14 +496,16 @@ class SearchActivity : ComponentActivity() {
                 compact = true,
                 status = status,
                 statusBusy = remoteBusy,
-                onBack = { returnToHome() },
+                onBack = { onBackPressedDispatcher.onBackPressed() },
                 initialFocus = firstKey,
                 // Down from the bottom key row goes to the best match, not the card that
                 // happens to sit under the key.
                 resultsFocus = if (results.isNotEmpty()) firstResult else null
             )
             Spacer(Modifier.height(14.dp))
-            LiveResults(results, typed, remoteBusy, firstResult)
+            val shelf by app.shelfRepository.data.collectAsState()
+            if (typed.length < LiveSearch.MIN_QUERY) StartSuggestions(shelf)
+            else LiveResults(results, typed, remoteBusy, firstResult)
             if (problems.isNotEmpty() && typed.length >= LiveSearch.MIN_QUERY) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     SearchHint(problems)
@@ -516,20 +589,25 @@ class SearchActivity : ComponentActivity() {
 
     private fun Int.toPersianDigits(): String = toString().map { '۰' + (it - '0') }.joinToString("")
 
-    private companion object {
-        const val ENGINE_START_GAP_MS = 32L
+    companion object {
+        private const val EXTRA_QUERY = "query"
+
+        fun intent(context: android.content.Context, query: String): Intent =
+            Intent(context, SearchActivity::class.java).putExtra(EXTRA_QUERY, query)
+
+        private const val ENGINE_START_GAP_MS = 32L
         /** Typing pause before the sites themselves are asked. */
-        const val REMOTE_DEBOUNCE_MS = 900L
-        const val MAX_RESULTS = 40
-        const val SITE_TIMEOUT_MS = 25_000L
+        private const val REMOTE_DEBOUNCE_MS = 900L
+        private const val MAX_RESULTS = 40
+        private const val SITE_TIMEOUT_MS = 25_000L
         /** Found by a site for this exact query, though not by name on the device. */
-        const val SITE_ONLY_SCORE = 20
-        const val MAX_SITE_ONLY = 8
-        val RESULT_CARD_WIDTH = 112.dp
-        val RESULT_POSTER_HEIGHT = 168.dp
-        const val IRANIAN_ID = "farsiland"
-        const val INTERNATIONAL_ID = "filmrooz"
-        const val MYMOVIZ_ID = "mymoviz"
-        val SEARCH_SERVICE_IDS = listOf("parsiflix", IRANIAN_ID, INTERNATIONAL_ID, MYMOVIZ_ID)
+        private const val SITE_ONLY_SCORE = 20
+        private const val MAX_SITE_ONLY = 8
+        private val RESULT_CARD_WIDTH = 112.dp
+        private val RESULT_POSTER_HEIGHT = 168.dp
+        private const val IRANIAN_ID = "farsiland"
+        private const val INTERNATIONAL_ID = "filmrooz"
+        private const val MYMOVIZ_ID = "mymoviz"
+        private val SEARCH_SERVICE_IDS = listOf("parsiflix", IRANIAN_ID, INTERNATIONAL_ID, MYMOVIZ_ID)
     }
 }

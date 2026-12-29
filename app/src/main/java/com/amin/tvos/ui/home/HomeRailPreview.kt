@@ -1,5 +1,6 @@
 package com.amin.tvos.ui.home
 
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import android.provider.Settings
 
 import androidx.activity.compose.BackHandler
@@ -140,7 +141,12 @@ internal class HomeRailPreviewState {
     internal var rootBounds = Rect.Zero
     private var focused: Anchor? = null
     private var dismissed: Anchor? = null
-    private var insidePanel = false
+    /**
+     * The remote is on the opened card's buttons. They take focus only then: an arrow key on the
+     * card must reach the neighbouring card, not a button that disappears as the card closes.
+     */
+    var insidePanel = false
+        private set
 
     val pointerLeftPanel: Boolean
         get() = expanded != null && mouseOpened && mouseOutside
@@ -273,7 +279,7 @@ internal data class HomePreviewBinding(
 )
 
 @Composable
-private fun railPreviewAnchor(anchor: HomeRailPreviewState.Anchor, preview: HomeRailPreviewState): Modifier {
+private fun railPreviewAnchor(anchor: HomeRailPreviewState.Anchor, preview: HomeRailPreviewState, downEnters: Boolean): Modifier {
     DisposableEffect(anchor) {
         onDispose { preview.detach(anchor) }
     }
@@ -283,7 +289,7 @@ private fun railPreviewAnchor(anchor: HomeRailPreviewState.Anchor, preview: Home
         .onFocusChanged { preview.focusChanged(anchor, it.isFocused) }
         .onPreviewKeyEvent {
             when (it.key) {
-                Key.DirectionDown -> it.type == KeyEventType.KeyDown && preview.enterActions(anchor)
+                Key.DirectionDown -> downEnters && it.type == KeyEventType.KeyDown && preview.enterActions(anchor)
                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                     if (it.type == KeyEventType.KeyUp) preview.select(anchor)
                     true
@@ -370,6 +376,11 @@ internal fun QuickPreviewSlot(
      * burned-in subtitles are not cropped.
      */
     expandedHeight: Dp = Dp.Unspecified,
+    /**
+     * Home's small rows: Down always goes straight to the next row (OK enters the buttons), and
+     * the opened card leaves out the synopsis and the words on the secondary buttons.
+     */
+    compact: Boolean = false,
     content: @Composable (Modifier) -> Unit
 ) {
     if (binding == null) {
@@ -401,8 +412,11 @@ internal fun QuickPreviewSlot(
         grows -> expandedHeight
         else -> Dp.Unspecified
     }
+    // Home places the whole card, also when the remote moves on to its low buttons; otherwise
+    // the page would scroll until the button itself stood at the top of the screen.
+    val whole = remember { WholeFrameResponder() }
     Box(
-        Modifier
+        (if (compact) Modifier.bringIntoViewResponder(whole).onSizeChanged { whole.size = it } else Modifier)
             // The reveal runs in the layout phase: the slot is re-measured per frame, but the
             // card and the panel inside it are no longer recomposed sixty times a second.
             .layout { measurable, constraints ->
@@ -425,7 +439,7 @@ internal fun QuickPreviewSlot(
             .bringIntoViewRequester(reveal),
         contentAlignment = Alignment.TopStart
     ) {
-        content(railPreviewAnchor(anchor, preview)
+        content(railPreviewAnchor(anchor, preview, downEnters = !compact)
             .onSizeChanged { measuredCardHeight = with(density) { it.height.toDp() } }
             .graphicsLayer { alpha = (1f - 1.8f * revealProgress.value).coerceIn(0f, 1f) })
         if (showPanel) {
@@ -446,7 +460,8 @@ internal fun QuickPreviewSlot(
                 interactive = open,
                 onDetails = { preview.dismiss(restore = true); binding.onDetails(title) },
                 onPlay = { preview.dismiss(restore = true); binding.onPlay(title) },
-                trailerServiceUrl = binding.trailerServiceUrl
+                trailerServiceUrl = binding.trailerServiceUrl,
+                compact = compact
             )
         }
     }
@@ -474,7 +489,8 @@ private fun PreviewPanel(
     interactive: Boolean,
     onDetails: () -> Unit,
     onPlay: () -> Unit,
-    trailerServiceUrl: String
+    trailerServiceUrl: String,
+    compact: Boolean
 ) {
     var actionsFocused by remember { mutableStateOf(false) }
     val openDetails by rememberUpdatedState(onDetails)
@@ -536,7 +552,7 @@ private fun PreviewPanel(
             playTrailer = true
         }
     }
-    val titleStyle = MaterialTheme.typography.headlineSmall.copy(
+    val titleStyle = (if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall).copy(
         fontWeight = FontWeight.Bold,
         textDirection = TextDirection.Content
     )
@@ -603,15 +619,15 @@ private fun PreviewPanel(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 24.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = if (compact) 16.dp else 24.dp, end = 16.dp, bottom = if (compact) 12.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)
             ) {
                 Text(item.title, Modifier.fillMaxWidth(if (besidePoster) 0.58f else 0.77f), style = titleStyle,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(metadata, style = MaterialTheme.typography.labelLarge,
+                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                Text(metadata, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                     color = Color.White.copy(alpha = 0.86f),
                     modifier = Modifier.fillMaxWidth(if (besidePoster) 0.6f else 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (item.summary.isNotBlank()) {
+                if (item.summary.isNotBlank() && !compact) {
                     Text(item.summary,
                         modifier = Modifier.fillMaxWidth(if (besidePoster) 0.58f else 0.76f),
                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
@@ -633,11 +649,13 @@ private fun PreviewPanel(
                         primary = true,
                         modifier = Modifier.focusRequester(preview.primary),
                         interactive = interactive,
+                        small = compact, reachable = { preview.insidePanel },
                         onClick = onPlay
                     )
                     if (hasTrailer) PreviewAction(
                         label = "تریلر",
                         primary = false,
+                        small = compact, reachable = { preview.insidePanel },
                         icon = if (playTrailer) Icons.Filled.Pause else Icons.Filled.SmartDisplay,
                         interactive = interactive,
                         onClick = {
@@ -647,8 +665,9 @@ private fun PreviewPanel(
                             playTrailer = !playTrailer
                         }
                     )
-                    PreviewAction(label = "اطلاعات", primary = false, interactive = interactive, onClick = onDetails)
-                    if (trailerReady) TrailerSoundButton(trailerMuted) { trailerMuted = !trailerMuted }
+                    PreviewAction(label = "اطلاعات", primary = false, small = compact, reachable = { preview.insidePanel }, interactive = interactive, onClick = onDetails)
+                    if (trailerReady) TrailerSoundButton(trailerMuted, if (compact) 40.dp else 48.dp,
+                        Modifier.focusProperties { canFocus = interactive && preview.insidePanel }) { trailerMuted = !trailerMuted }
                 }
             }
         }
@@ -656,12 +675,12 @@ private fun PreviewPanel(
 }
 
 @Composable
-internal fun TrailerSoundButton(muted: Boolean, onClick: () -> Unit) {
+internal fun TrailerSoundButton(muted: Boolean, size: Dp = 48.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = AminShapes.Control
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused }
+        modifier = modifier.size(size).onFocusChanged { focused = it.isFocused }
             .clip(shape).background(if (focused) Color.White else Color(0xA62C3040))
     ) {
         // The speaker always faces right, into the picture, also on right-to-left screens.
@@ -811,6 +830,9 @@ private fun PreviewAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    reachable: () -> Boolean = { true },
+    /** Low button; only the main one keeps its word, the others show their icon. */
+    small: Boolean = false,
     icon: ImageVector = if (primary) Icons.Filled.PlayArrow else Icons.Filled.Info
 ) {
     val colors = MaterialTheme.colorScheme
@@ -818,11 +840,12 @@ private fun PreviewAction(
     val highContrast = primary || focused
     Button(
         onClick = { if (interactive) onClick() },
-        modifier = modifier.heightIn(min = 48.dp)
-            .focusProperties { canFocus = interactive }
+        modifier = modifier.then(if (small) Modifier.height(40.dp) else Modifier.heightIn(min = 48.dp))
+            .then(if (small && !primary) Modifier.width(44.dp) else Modifier)
+            .focusProperties { canFocus = interactive && reachable() }
             .onFocusChanged { focused = it.isFocused },
         shape = AminShapes.Control,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = if (small) PaddingValues(horizontal = if (primary) 14.dp else 0.dp) else PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (highContrast) Color.White else Color(0xA62C3040),
             contentColor = if (highContrast) Color(0xFF151824) else Color.White
@@ -831,9 +854,9 @@ private fun PreviewAction(
     ) {
         Icon(
             icon,
-            contentDescription = null,
-            modifier = Modifier.padding(end = 6.dp)
+            contentDescription = label.takeIf { small && !primary },
+            modifier = if (small && !primary) Modifier else Modifier.padding(end = 6.dp)
         )
-        Text(label, maxLines = 1)
+        if (!small || primary) Text(label, maxLines = 1)
     }
 }

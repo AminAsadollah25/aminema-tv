@@ -263,7 +263,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmClearHistory = false },
             title = { Text("تاریخچه پاک شود؟") },
-            text = { Text("موارد اخیراً بازشده و ادامه تماشا پاک می‌شوند؛ علاقه‌مندی‌ها باقی می‌مانند.") },
+            text = { Text("ردیف «دم دستت»، تاریخچه و جستجوهای آخر پاک می‌شوند؛ علاقه‌مندی‌ها باقی می‌مانند.") },
             confirmButton = {
                 TextButton(shape = AminShapes.Control, onClick = {
                     confirmClearHistory = false

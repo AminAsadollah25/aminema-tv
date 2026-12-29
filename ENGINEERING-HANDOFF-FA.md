@@ -1,5 +1,16 @@
 # سند فنی مداوم Aminema
 
+## 0.35.0/code91 — `Shelf`، `ShelfRow`، `HomeMorePage`، `PersonFilmography`
+
+- **`Shelf` / `ShelfRepository`:** منطق خالص «دم دستت» و «تاریخچه»؛ ذخیره در `files/shelf.json`. `playedAt` فقط با تغییر جای پخش یا قسمت عوض می‌شود، چون همگام‌سازی حساب `lastPlayed` همه را تازه می‌کند. «پاک کردن تاریخچه» این فایل را هم پاک می‌کند.
+- **`HomeShowcase`:** تمام‌صفحه؛ `foot` جای ردیف روی تصویر و `dimmed` حالت تیره و بی‌صداست. اسلاید تا وقتی کاربر کلیدی نزده جلو می‌رود (`held`)، چون Home خودش فوکوس را روی دکمهٔ اصلی می‌گذارد.
+- **اسکرول Home:** `LocalBringIntoViewSpec` ردیف فعال را بالا نگه می‌دارد (`ROW_CARD_TOP`)؛ ردیف‌های افقی spec خود تلویزیون را دارند. در حالت `compact`، `WholeFrameResponder` کل کارت را مبنا می‌گیرد، نه دکمه را.
+- **`HomeRailPreview`:** دکمه‌های کارت باز فقط با `insidePanel` فوکوس می‌گیرند. قبلاً «راست» به دکمه می‌رفت، کارت بسته می‌شد و فوکوس به اول ردیف می‌پرید.
+- **`HomeMorePage`:** داخل خود `HomeScreen` و پشت `moreOpen` است. هر state که باید بعد از برگشت بماند، بالاتر از آن شاخه تعریف شود.
+- **`PersonFilmography`:** Wikidata (بدون کلید و کوکی). فقط شخصی که نامش دقیقاً یکی است؛ بین هم‌نام‌ها با عنوان مبدأ انتخاب می‌شود. کاری که در فهرست‌ها نیست با نشانی `aminema-search:` به جستجو می‌رود.
+- **`NoVideoPoster`:** علامت پخش خاکستری WebView پیش از اولین فریم را حذف می‌کند.
+- **حذف‌شده:** `CinematicHero`؛ آرشیوها، موردعلاقه‌ها و ورود مستقیم به «بیشتر» رفته‌اند.
+
 ## 0.34.1/code90 — `FarsiLandNames`، `IranianSecondSource`
 
 - **ریشهٔ ایراد:** `CrossSourceTitles` فقط فیلم‌روز و مای‌موویز را می‌شناسد، پس `SpotlightItem` ساخته‌شده در Home برای سریال ایرانی `sourceVariants` نداشت و `FresherEpisodes.secondSource` از آنجا همیشه null بود.

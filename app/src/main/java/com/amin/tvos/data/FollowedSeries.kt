@@ -28,9 +28,10 @@ internal object FollowedSeries {
     )
 
     /** Season (first is 1) and episode; 0 when unknown. ParsiFlix counts its seasons from 0. */
-    private fun episode(session: PlaybackSession): Pair<Int, Int> {
+    fun episode(session: PlaybackSession): Pair<Int, Int> {
         EpisodePage.parse(session.playbackUrl)?.let { return it.season.coerceAtLeast(1) to it.number }
         val number = EpisodeResumePolicy.episode(session.episodeAction).toIntOrNull() ?: return 0 to 0
-        return (EpisodeResumePolicy.season(session.episodeAction).toIntOrNull() ?: 0) + 1 to number
+        val season = EpisodeResumePolicy.season(session.episodeAction).toIntOrNull() ?: 0
+        return (if (session.serviceId == "parsiflix") season + 1 else season.coerceAtLeast(1)) to number
     }
 }

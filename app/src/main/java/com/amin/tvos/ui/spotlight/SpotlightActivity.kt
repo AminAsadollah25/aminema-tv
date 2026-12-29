@@ -72,6 +72,10 @@ class SpotlightActivity : ComponentActivity() {
             .preferDubbedSource { id -> app.servicesRepository.findById(id)?.let { it.directPlay != null } }
             .withProviderCapabilities()
         spotlightItem = initialItem
+        // Whatever page it was opened from, it is at hand on Home afterwards.
+        if (savedInstanceState == null) app.backgroundScope.launch {
+            app.shelfRepository.opened(initialItem, intent.getBooleanExtra(EXTRA_FROM_SEARCH, false))
+        }
         if (supportsNativeEpisodeNavigator(initialItem)) {
             showEpisodeNavigator = true
             episodeNavLoading = true
@@ -97,7 +101,7 @@ class SpotlightActivity : ComponentActivity() {
                     onToggleFavorite = { spotlightViewModel.toggleFavorite(item) },
                     onSourceSelected = ::selectSource,
                     onOpenPerson = { person, director ->
-                        startActivity(com.amin.tvos.ui.person.PersonActivity.intent(this, person, director))
+                        startActivity(com.amin.tvos.ui.person.PersonActivity.intent(this, person, director, item.title))
                     },
                     onAction = { action ->
                         when (action) {
@@ -502,9 +506,12 @@ class SpotlightActivity : ComponentActivity() {
             encodeDefaults = true
         }
 
-        fun intent(context: Context, item: SpotlightItem, startAtEpisodes: Boolean = false): Intent =
+        private const val EXTRA_FROM_SEARCH = "fromSearch"
+
+        fun intent(context: Context, item: SpotlightItem, startAtEpisodes: Boolean = false, fromSearch: Boolean = false): Intent =
             Intent(context, SpotlightActivity::class.java)
                 .putExtra(EXTRA_ITEM, json.encodeToString(item))
                 .putExtra(EXTRA_START_AT_EPISODES, startAtEpisodes)
+                .putExtra(EXTRA_FROM_SEARCH, fromSearch)
     }
 }

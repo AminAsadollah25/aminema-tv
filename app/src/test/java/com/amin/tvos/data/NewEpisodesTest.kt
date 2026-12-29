@@ -48,6 +48,15 @@ class NewEpisodesTest {
         assertEquals("", NewEpisodesParser.persianName("<h2>Spin Off</h2><h2>Synopsis</h2>"))
     }
 
+    @Test fun onlyAWidePictureOfEnoughSizeFillsTheSlideshow() {
+        val base = NewEpisode("p", "s", "t", number = 1, publishedAt = now, imageUrl = "https://farsiland.com/wp-content/a.jpg")
+        assertEquals(true, base.hasWideImage) // saved before sizes were read
+        assertEquals(true, base.copy(imageWidth = 1280, imageHeight = 720).hasWideImage)
+        assertEquals(false, base.copy(imageWidth = 960, imageHeight = 1280).hasWideImage)
+        assertEquals(false, base.copy(imageWidth = 720, imageHeight = 480).hasWideImage)
+        assertEquals(false, base.copy(imageUrl = "").hasWideImage)
+    }
+
     @Test fun labelsUseThePersianDayAndNameTheSeasonOnlyWhenItSaysSomething() {
         val zone = ZoneId.of("Europe/Amsterdam")
         fun day(at: String) = publishedDay(Instant.parse(at).toEpochMilli(), now, zone)

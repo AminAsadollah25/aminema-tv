@@ -34,6 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import com.amin.tvos.diagnostics.StartupDiagnostics
+import com.amin.tvos.data.Shelf
+import com.amin.tvos.data.Shelves
+import com.amin.tvos.ui.metadata.compactEpisodeLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 
@@ -45,8 +48,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val catalogRepo = tvApp.catalogRepository
     private val settingsRepo = tvApp.settingsRepository
     private val updateRepo = tvApp.updateRepository
-    private val metadataEnricher = PublicTitleMetadataEnricher()
-    private val metadataEnrichmentInFlight = mutableSetOf<String>()
+    private val shelfRepo = tvApp.shelfRepository
     private var refreshJob: Job? = null
 
     val services: StateFlow<List<StreamingService>> = servicesRepo.services
@@ -108,132 +110,35 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         fullCatalogSections.value.ifEmpty { catalogSections.value }.flatMap { it.all }
             .filter { it.kind == CatalogKind.MOVIE }.randomOrNull()
 
-    /**
-     * Enrich only the currently visible Hero title. Results are cached in the same title
-     * repository used by Spotlight, so carousel motion never starts duplicate requests.
-     */
-    fun enrichHeroMetadata(item: SpotlightItem) {
-        val key = ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)
-        if (!metadataEnrichmentInFlight.add(key)) return
-        viewModelScope.launch {
-            try {
-                val known = catalogRepo.metadataFor(item.contentUrl)
-                if (!PublicTitleMetadataEnricher.shouldLookup(known, item)) return@launch
-                val enriched = metadataEnricher.lookup(item, known) ?: TitleMetadata(
-                    contentUrl = item.contentUrl,
-                    externalLookupAt = System.currentTimeMillis(),
-                    externalLookupVersion = PublicTitleMetadataEnricher.LOOKUP_VERSION
-                )
-                catalogRepo.saveTitleMetadata(enriched)
-            } finally {
-                metadataEnrichmentInFlight.remove(key)
-            }
+    val playbackSessions: StateFlow<List<PlaybackSession>> = libraryRepo.playbackSessions
+
+    /** «دم دستت» and «تاریخچه», re-sorted when something is played, opened or published. */
+    val shelves: StateFlow<Shelves> = combine(
+        shelfRepo.data, catalogRepo.sections, newEpisodesRepo.episodes
+    ) { data, sections, episodes ->
+        val wanted = data.titles.filter { it.kind == CatalogKind.SERIES }.mapTo(HashSet()) { Shelf.key(it.kind, it.title) }
+        val latest = HashMap<String, Pair<Int, Int>>()
+        fun add(title: String, season: Int, episode: Int) {
+            val key = Shelf.key(CatalogKind.SERIES, title)
+            if (key !in wanted || episode <= 0) return
+            val old = latest[key]
+            if (old == null || compareValuesBy(season to episode, old, { it.first }, { it.second }) > 0) latest[key] = season to episode
         }
-    }
-
-    val continueWatching: StateFlow<List<PlaybackSession>> =
-        libraryRepo.playbackSessions
-            .combine(servicesRepo.services) { sessions, configuredServices ->
-                libraryRepo.continueWatching(sessions).map { session ->
-                    session.copy(
-                        // Its configured name is "Iranian films", which is wrong under a series.
-                        serviceName = if (session.serviceId == IRANIAN_SERVICE_ID) "فارسی‌لند" else configuredServices.firstOrNull {
-                            it.id == session.serviceId
-                        }?.name ?: session.serviceName
-                    )
-                }
+        if (wanted.isNotEmpty()) {
+            for (section in sections) for (list in listOf(section.series, section.all, section.popularSeries)) for (item in list) {
+                if (item.kind != CatalogKind.SERIES || item.episodeLabel.isBlank()) continue
+                val label = compactEpisodeLabel(item.episodeLabel)
+                fun number(word: String) = Regex("$word (\\d+)").find(label.map { if (it in '۰'..'۹') '0' + (it - '۰') else it }
+                    .joinToString(""))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                add(item.title, number("فصل"), number("قسمت"))
             }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    /**
-     * Title-level membership comes from the signed-in account Recent row plus local Aminema
-     * sessions. Episode progress is intentionally not invented when the provider only knows the
-     * title: Home shows release metadata until exact local playback is available.
-     */
-    val mySeries: StateFlow<List<PlaybackSession>> =
-        libraryRepo.playbackSessions
-            .combine(servicesRepo.services) { sessions, configuredServices ->
-                com.amin.tvos.data.FollowedSeries.merge(sessions).asSequence()
-                    .filter { session ->
-                        catalogKindFromUrl(session.contentUrl) == CatalogKind.SERIES
-                    }
-                    .distinctBy { it.contentUrl.trimEnd('/') }
-                    .sortedByDescending { it.lastPlayed }
-                    .map { session ->
-                        session.copy(
-                            // Its configured name is "Iranian films", which is wrong under a series.
-                        serviceName = if (session.serviceId == IRANIAN_SERVICE_ID) "فارسی‌لند" else configuredServices.firstOrNull {
-                                it.id == session.serviceId
-                            }?.name ?: session.serviceName
-                        )
-                    }
-                    .take(20)
-                    .toList()
-            }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val recentlyOpened: StateFlow<List<MovieItem>> = combine(
-        libraryRepo.items,
-        servicesRepo.services,
-        catalogRepo.sections
-    ) { list, configuredServices, sections ->
-            val catalogByUrl = sections
-                .flatMap { it.all + it.movies + it.series + it.popularSeries + it.curatedMovies }
-                .distinctBy {
-                    ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)
-                }
-                .associateBy {
-                    ContentMetadataPolicy.canonicalContentUrl(it.contentUrl)
-                }
-            list.asSequence()
-                .filterNot { item ->
-                    val service = configuredServices.firstOrNull {
-                        it.id == item.serviceId
-                    }
-                    when {
-                        service == null -> genericExcluded(item.url)
-                        isServiceRoot(item.url, service.url) -> true
-                        service.playbackUrlPatterns.any { matches(it, item.url) } -> true
-                        service.excludedUrlPatterns.any { matches(it, item.url) } -> true
-                        service.contentUrlPatterns.isNotEmpty() ->
-                            service.contentUrlPatterns.none { matches(it, item.url) }
-                        else -> genericExcluded(item.url)
-                    }
-                }
-                // A legacy SPA race could save the generic ParsiFlix shell under a real
-                // movie URL. Keep the movie only when catalog metadata can repair it.
-                .filter { item ->
-                    !isGenericShellTitle(item) ||
-                        catalogByUrl.containsKey(
-                            ContentMetadataPolicy.canonicalContentUrl(item.url)
-                        )
-                }
-                .map { item ->
-                    val catalog = catalogByUrl[
-                        ContentMetadataPolicy.canonicalContentUrl(item.url)
-                    ]
-                    item.copy(
-                        title = if (isGenericShellTitle(item)) {
-                            catalog?.title ?: item.title
-                        } else {
-                            item.title
-                        },
-                        posterUrl = catalog?.posterUrl.orEmpty().ifBlank {
-                            item.posterUrl
-                        },
-                        serviceName = configuredServices.firstOrNull {
-                            it.id == item.serviceId
-                        }?.name ?: item.serviceName
-                    )
-                }
-                .sortedByDescending { it.lastOpened }
-                .take(20)
-                .toList()
+            // FarsiLand writes no season for a series that has only one.
+            for (episode in episodes) add(episode.title, episode.season.coerceAtLeast(1), episode.number)
         }
-        .flowOn(Dispatchers.Default)
-        // The Home rail is hidden. Keep history and its projection available without
-        // rebuilding a second full catalog index on cold start.
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+        Shelf.arrange(data, latest, System.currentTimeMillis())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, Shelves())
+
+    fun putAway(key: String, away: Boolean) = viewModelScope.launch { shelfRepo.putAway(key, away) }
 
     val favorites: StateFlow<List<MovieItem>> = libraryRepo.items
         .combine(servicesRepo.services) { list, configuredServices ->
@@ -257,6 +162,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // Home's own first reads and posters come first; the release check can wait.
             delay(UPDATE_CHECK_DELAY_MS)
             checkForUpdate()
+        }
+        viewModelScope.launch {
+            shelfRepo.load()
+            libraryRepo.playbackSessions.collect { shelfRepo.observe(it) }
         }
         viewModelScope.launch {
             catalogRepo.sections.collect { sections ->
@@ -344,25 +253,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         libraryRepo.toggleFavorite(id)
     }
 
-    private fun matches(pattern: String, value: String): Boolean =
-        runCatching {
-            Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(value)
-        }.getOrDefault(false)
-
-    private fun genericExcluded(url: String): Boolean =
-        Regex(
-            """(?:^|/)(?:login|signin|sign-in|auth|account|profile|settings)(?:/|$)""",
-            RegexOption.IGNORE_CASE
-        ).containsMatchIn(url)
-
-    private fun isGenericShellTitle(item: MovieItem): Boolean {
-        return ContentMetadataPolicy.isGenericShellTitle(
-            item.title,
-            item.serviceId,
-            item.serviceName
-        )
-    }
-
     companion object {
         private const val UPDATE_CHECK_DELAY_MS = 6_000L
         private const val NEW_EPISODES_DELAY_MS = 4_000L
@@ -371,14 +261,4 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         const val INTERNATIONAL_SERVICE_ID = "filmrooz"
         const val MYMOVIZ_SERVICE_ID = "mymoviz"
     }
-
-    private fun isServiceRoot(current: String, home: String): Boolean =
-        runCatching {
-            val currentUri = android.net.Uri.parse(current)
-            val homeUri = android.net.Uri.parse(home)
-            currentUri.host.equals(homeUri.host, ignoreCase = true) &&
-                currentUri.path.orEmpty().trimEnd('/').ifBlank { "/" } ==
-                homeUri.path.orEmpty().trimEnd('/').ifBlank { "/" } &&
-                currentUri.query.isNullOrBlank()
-        }.getOrDefault(false)
 }

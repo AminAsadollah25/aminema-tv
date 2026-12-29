@@ -1,5 +1,6 @@
 package com.amin.tvos.ui.components
 
+import androidx.compose.ui.unit.sp
 import android.net.Uri
 import android.webkit.CookieManager
 import androidx.compose.foundation.background
@@ -191,6 +192,8 @@ fun CatalogCard(
     posterHeight: Dp = 270.dp,
     /** Off where every card is the same kind: the page or row title already says it. */
     showKind: Boolean = true,
+    /** Home's small rows: smaller words and margins under the poster. */
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl,360,540)
@@ -200,7 +203,7 @@ fun CatalogCard(
         onClick = onClick,
         onInteractionFocusChanged = onFocused
     ) { focused ->
-        Column(Modifier.padding(bottom = 8.dp)) {
+        Column(Modifier.padding(bottom = if (compact) 5.dp else 8.dp)) {
             Box(Modifier.fillMaxWidth().height(posterHeight).background(SurfaceElevated)) {
                 if (item.posterUrl.isNotBlank()) {
                     AsyncImage(
@@ -243,7 +246,11 @@ fun CatalogCard(
                         color = Color.White
                     )
                 }
-                if (item.hasPersianDub || item.hasPersianSubtitle) {
+                // A small poster has room for one mark; dubbed is the one that matters most.
+                if (compact) {
+                    if (item.hasPersianDub) LanguageBadge("دوبله", Color(0xFF138A57),
+                        Modifier.align(Alignment.TopEnd).padding(5.dp))
+                } else if (item.hasPersianDub || item.hasPersianSubtitle) {
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier
@@ -268,18 +275,20 @@ fun CatalogCard(
             }
             Text(
                 com.amin.tvos.ui.metadata.displayTitle(item.title,item.year),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    .let { if (compact) it.copy(fontSize = 13.sp, lineHeight = 17.sp) else it },
                 maxLines = 1,
                 minLines = 1,
                 color = if (focused) Color.White else TextPrimary,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 2.dp)
+                modifier = if (compact) Modifier.padding(start = 8.dp, top = 6.dp, end = 8.dp)
+                    else Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 2.dp)
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
-                    .padding(horizontal = 12.dp),
+                    .height(if (compact) 18.dp else 30.dp)
+                    .padding(horizontal = if (compact) 8.dp else 12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 val footer = footerLabel ?: item.episodeLabel.takeIf {
@@ -293,7 +302,7 @@ fun CatalogCard(
                 if (footer.isNotBlank()) {
                     Text(
                         footer,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = if (compact) MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp) else MaterialTheme.typography.labelLarge,
                         color = if (focused) Color.White.copy(alpha = 0.8f) else TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
