@@ -763,6 +763,7 @@ open class BrowserActivity : ComponentActivity() {
 
             override fun onPageCommitVisible(view: WebView, url: String) {
                 super.onPageCommitVisible(view, url)
+                preferMyMovizDub(view, url)
                 if (liveGuideAwaitingPage && !liveGuideNavigationStarted) return
                 liveGuideAwaitingPage = false
                 // Live pages can keep loading while the stream is already visible. Install
@@ -819,6 +820,7 @@ open class BrowserActivity : ComponentActivity() {
                 view.postDelayed({ installParsaTvAdGuard(view) }, 500)
                 url?.let { changedUrl ->
                     observePlaybackNavigation(changedUrl)
+                    preferMyMovizDub(view, changedUrl)
                     view.postDelayed(
                         { schedulePlaybackAutoStart(view, changedUrl) },
                         500
@@ -2948,6 +2950,45 @@ open class BrowserActivity : ComponentActivity() {
      * The script never reads `video.src`, requests, cookies, tokens or DRM data. ParsiFlix
      * opts out in services.json because its existing playback path already starts correctly.
      */
+    // The classic watch URL identifies an episode, not its audio track.
+    private fun preferMyMovizDub(view: WebView, url: String) {
+        if (serviceId != "mymoviz" || !url.startsWith("https://mymoviz.co/watch/")) return
+        view.evaluateJavascript("""
+            (function(){
+              var path = location.pathname;
+              if(location.origin !== "https://mymoviz.co" || !path.startsWith("/watch/") ||
+                 window.__aminDubPath === path) return;
+              window.__aminDubPath = path;
+              var tries = 0, timer;
+              function stop(){
+                clearTimeout(timer);
+                document.removeEventListener("click", manual, true);
+              }
+              function manual(e){
+                if(e.isTrusted && e.target.closest(".mv-watch__menu-btn")) stop();
+              }
+              function choose(){
+                if(location.pathname !== path || ++tries > 32) return stop();
+                var current = document.querySelector(".mv-watch__ver");
+                var options = Array.from(document.querySelectorAll(
+                  ".mv-watch__menu-sec--dubbed button.mv-watch__menu-btn--dubbed:enabled"));
+                if(!current || !options.length) { timer=setTimeout(choose,250); return; }
+                stop();
+                for(var h of [1080,720,480]){
+                  var re = new RegExp("(^|[^0-9])"+h+"p","i");
+                  var button = options.find(function(b){return re.test(b.textContent)});
+                  if(!button) continue;
+                  if(!current.classList.contains("mv-watch__ver--dubbed") || !re.test(current.textContent))
+                    button.click();
+                  break;
+                }
+              }
+              document.addEventListener("click", manual, true);
+              choose();
+            })();
+        """.trimIndent(), null)
+    }
+
     private fun schedulePlaybackAutoStart(
         view: WebView = webView,
         pageUrl: String = view.url.orEmpty()

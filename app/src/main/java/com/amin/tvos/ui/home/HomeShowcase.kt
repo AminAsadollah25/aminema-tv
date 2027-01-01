@@ -276,7 +276,7 @@ internal fun HomeShowcase(
         }
     val otherModifier = Modifier.onFocusChanged { if (it.isFocused) primaryHadFocus = false }
 
-    val drift = rememberArtworkDrift(active && motion && trailerAlpha < 0.99f, periodMs = 14_000)
+    val drift = rememberArtworkDrift(active && motion && !trailerReady && !held && !dimmed, periodMs = 14_000)
     val reveal = remember { Animatable(1f) }
     LaunchedEffect(slide.id) {
         if (motion) { reveal.snapTo(0f); reveal.animateTo(1f, tween(1_250, easing = LinearEasing)) }
@@ -524,9 +524,14 @@ internal fun HomeShowcase(
                 val width by animateFloatAsState(if (current) 24f else 7f, tween(420, easing = FastOutSlowInEasing), label = "dot")
                 Box(Modifier.width(width.dp).height(7.dp).clip(RoundedCornerShape(4.dp))
                     .background(Color.White.copy(alpha = if (current) 0.3f else 0.35f))) {
-                    if (current) Box(Modifier.fillMaxHeight().fillMaxWidth(
-                        if (playTrailer && !trailerDone || held || dimmed) 1f else clock.value.coerceIn(0.05f, 1f)
-                    ).background(Color.White))
+                    if (current) Box(Modifier.fillMaxSize().drawBehind {
+                        val fraction = if (playTrailer && !trailerDone || held || dimmed) 1f
+                            else clock.value.coerceIn(0.05f, 1f)
+                        val w = size.width * fraction
+                        drawRect(Color.White, androidx.compose.ui.geometry.Offset(
+                            if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - w else 0f, 0f
+                        ), size.copy(width = w))
+                    })
                 }
             }
         }

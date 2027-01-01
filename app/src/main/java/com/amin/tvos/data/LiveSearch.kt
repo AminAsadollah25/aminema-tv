@@ -42,7 +42,10 @@ object LiveSearch {
     /** 0 = no match. Higher is better; [titles] are every name the title is known by. */
     fun score(query: String, titles: List<String>): Int {
         val q = fold(query)
-        val qJoined = q.joinToString("")
+        return score(q, q.joinToString(""), titles)
+    }
+
+    private fun score(q: List<String>, qJoined: String, titles: List<String>): Int {
         if (qJoined.length < MIN_QUERY) return 0
         return titles.filter { it.isNotBlank() }.maxOfOrNull { title ->
             val words = fold(title)
@@ -61,9 +64,11 @@ object LiveSearch {
 
     /** Best local matches, highest score first; ties keep catalogue order. */
     fun match(query: String, items: List<CatalogItem>, limit: Int = 60): List<Pair<CatalogItem, Int>> {
-        if (fold(query).joinToString("").length < MIN_QUERY) return emptyList()
+        val q = fold(query)
+        val joined = q.joinToString("")
+        if (joined.length < MIN_QUERY) return emptyList()
         return items.asSequence()
-            .map { it to score(query, listOf(it.title, it.sourceTitle)) }
+            .map { it to score(q, joined, listOf(it.title, it.sourceTitle)) }
             .filter { it.second > 0 }
             .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.first.contentUrl) }
             .sortedByDescending { it.second }

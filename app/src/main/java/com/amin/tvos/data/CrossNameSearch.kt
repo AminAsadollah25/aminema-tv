@@ -36,12 +36,18 @@ object CrossNameSearch {
      * For titles written in the other script than the query, which local matching can not judge:
      * those two sites agree on come first, then MyMoviz (it knows Persian names), then the rest.
      */
-    fun trustOrder(results: List<SearchResult>): List<SearchResult> = results.sortedBy { hit ->
-        when {
-            results.any { it.serviceId != hit.serviceId && same(it, hit) } -> 0
-            hit.serviceId == "mymoviz" -> 1
-            else -> 2
+    fun trustOrder(results: List<SearchResult>): List<SearchResult> {
+        val buckets = results.groupBy { it.kind to LiveSearch.fold(it.title).joinToString("") }
+        val priorities = HashMap<SearchResult, Int>()
+        for (bucket in buckets.values) for (hit in bucket) {
+            priorities[hit] = when {
+                bucket.any { it.serviceId != hit.serviceId &&
+                    (it.year.isBlank() || hit.year.isBlank() || it.year == hit.year) } -> 0
+                hit.serviceId == "mymoviz" -> 1
+                else -> 2
+            }
         }
+        return results.sortedBy { priorities.getValue(it) }
     }
 
     /** "FilmRooz: وارد نشده", for sites that gave no answer; empty when all of them did. */

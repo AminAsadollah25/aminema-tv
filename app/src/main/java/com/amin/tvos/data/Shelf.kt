@@ -76,8 +76,8 @@ object Shelf {
         val records = data.titles.associateByTo(LinkedHashMap()) { it.url }
         for (session in sessions) {
             val url = ContentMetadataPolicy.canonicalContentUrl(session.contentUrl)
-            val kind = catalogKindFromUrl(session.contentUrl) ?: CatalogKind.MOVIE
             val old = records[url]
+            val kind = catalogKindFromUrl(session.contentUrl) ?: old?.kind ?: CatalogKind.MOVIE
             val local = !session.syncedFromAccount
             // The account entry of a title played here knows less than the player did.
             if (!local && old?.local == true) continue
@@ -85,6 +85,7 @@ object Shelf {
             val moved = old == null || old.playedAt == 0L || local && !old.local ||
                 local && (old.position != session.resumePosition || old.season != season || old.episode != episode)
             records[url] = (old ?: ShelfTitle(url, session.title, kind, session.contentUrl, serviceId = session.serviceId)).copy(
+                kind = kind,
                 title = session.title.ifBlank { old?.title.orEmpty() },
                 posterUrl = session.posterUrl.ifBlank { old?.posterUrl.orEmpty() },
                 playedAt = if (moved) minOf(session.lastPlayed, now) else old!!.playedAt,

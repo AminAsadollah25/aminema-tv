@@ -190,7 +190,7 @@ class SearchActivity : ComponentActivity() {
             val found = CrossNameSearch.confirmed(results, groups[MYMOVIZ_ID]?.results.orEmpty())
             val before = groups[serviceId] ?: SearchGroup(serviceId)
             groups = groups + (serviceId to before.copy(
-                results = (found + before.results).distinctBy { it.contentUrl }, loading = false))
+                results = found + before.results, loading = false))
             askNextName()
             return
         }
@@ -410,9 +410,14 @@ class SearchActivity : ComponentActivity() {
             }
         }
         // Everything already on the device, one entry per page.
-        val corpus = remember(sections) {
-            sections.flatMap { it.all + it.movies + it.series + it.featured }
-                .distinctBy { ContentMetadataPolicy.canonicalContentUrl(it.contentUrl) }
+        val corpus by produceState(emptyList<CatalogItem>(), sections) {
+            value = withContext(Dispatchers.Default) {
+                CanonicalLibrary.combinePages(sections.flatMap { it.all + it.movies + it.series + it.featured })
+            }
+        }
+        val matches by produceState("" to emptyList<Pair<CatalogItem, Int>>(), query, corpus) {
+            val term = query.trim()
+            value = term to withContext(Dispatchers.Default) { LiveSearch.match(term, corpus) }
         }
 
         // The sites are asked a moment after typing pauses; every keystroke restarts the wait.
@@ -425,11 +430,11 @@ class SearchActivity : ComponentActivity() {
         // Local matches at every keystroke, plus the sites' answers, ranked together. An older
         // site answer is kept only while it still matches what is typed now, so the list
         // narrows immediately instead of waiting for the new answer.
-        val results by produceState(emptyList<CanonicalMedia>(), query, corpus, groups, titleMetadata) {
+        val results by produceState(emptyList<CanonicalMedia>(), query, matches, groups, titleMetadata, remoteQuery) {
             val typed = query.trim()
             value = if (typed.length < LiveSearch.MIN_QUERY) emptyList() else withContext(Dispatchers.Default) {
                 val scores = HashMap<String, Int>()
-                val local = LiveSearch.match(typed, corpus).map { (item, score) ->
+                val local = matches.second.takeIf { matches.first == typed }.orEmpty().map { (item, score) ->
                     scores[ContentMetadataPolicy.canonicalContentUrl(item.contentUrl)] = score
                     SearchResult(item.title, item.kind, item.contentUrl, item.posterUrl, item.serviceId,
                         year = item.year, imdbId = item.imdbId, hasPersianDub = item.hasPersianDub,
@@ -535,13 +540,21 @@ class SearchActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     itemsIndexed(results, key = { _, media -> media.canonicalId }) { index, media ->
+                        // Artwork may come from a different page than the preferred audio.
+                        val art = media.variants.firstOrNull {
+                            it.providerId == INTERNATIONAL_ID && it.item.posterUrl.isNotBlank()
+                        }?.item
                         CatalogCard(
-                            item = media.representative,
-                            footerLabel = if (media.variants.size > 1) {
-                                "${media.variants.size.toPersianDigits()} منبع"
-                            } else {
-                                media.variants.firstOrNull()?.providerName.orEmpty()
-                            },
+                            item = if (art == null) media.representative else media.representative.copy(
+                                posterUrl = art.posterUrl, contentUrl = art.contentUrl
+                            ),
+                            compact = true,
+                            footerLabel = buildList {
+                                add(if (media.representative.kind == CatalogKind.SERIES) "سریال" else "فیلم")
+                                if (media.year.isNotBlank()) add(media.year.toIntOrNull()?.toPersianDigits() ?: media.year)
+                                if (media.variants.size > 1) add("· ${media.variants.size.toPersianDigits()} منبع")
+                                else add(media.variants.firstOrNull()?.providerName.orEmpty())
+                            }.joinToString(" "),
                             posterHeight = RESULT_POSTER_HEIGHT,
                             // At this size the kind tag would sit under the dub/subtitle badges.
                             showKind = false,
@@ -603,7 +616,7 @@ class SearchActivity : ComponentActivity() {
         /** Found by a site for this exact query, though not by name on the device. */
         private const val SITE_ONLY_SCORE = 20
         private const val MAX_SITE_ONLY = 8
-        private val RESULT_CARD_WIDTH = 112.dp
+        private val RESULT_CARD_WIDTH = 132.dp
         private val RESULT_POSTER_HEIGHT = 168.dp
         private const val IRANIAN_ID = "farsiland"
         private const val INTERNATIONAL_ID = "filmrooz"

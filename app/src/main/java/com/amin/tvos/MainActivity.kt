@@ -177,11 +177,18 @@ class MainActivity : ComponentActivity() {
                                     lifecycleOwner.lifecycle.addObserver(observer)
                                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                                 }
-                                // Keep cache loading in the ViewModel, but do not measure,
-                                // animate and decode a whole hidden Home while VideoView is
-                                // preparing/playing the modal intro. Skip still opens Home.
-                                if (!introVisible) {
+                                // Let the decoder and cache warm up first. Prepare the visible rows
+                                // behind the last part of the intro without starting a second player.
+                                var warmHome by remember { mutableStateOf(false) }
+                                LaunchedEffect(introVisible) {
+                                    if (introVisible) {
+                                        delay(5_500L)
+                                        warmHome = true
+                                    }
+                                }
+                                if (!introVisible || warmHome) {
                                 HomeScreen(
+                                    foreground = !introVisible,
                                     onOpenSettings = { navController.navigate("settings") },
                                     onOpenGenreArchive = { category -> startActivity(
                                         com.amin.tvos.ui.home.GenreArchiveActivity.intent(this@MainActivity, category)) },
@@ -286,7 +293,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // Native data preloads during the intro; rich UI starts after it.
+                        // Keep the intro modal while preparing Home.
                         if (introVisible) {
                             IntroOverlay(
                                 muted = introMuted,

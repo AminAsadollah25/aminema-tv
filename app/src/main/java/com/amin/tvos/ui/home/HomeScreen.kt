@@ -106,6 +106,7 @@ import com.amin.tvos.ui.theme.AminShapes
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeScreen(
+    foreground: Boolean = true,
     onOpenSettings: () -> Unit,
     onOpenGenreArchive: ((com.amin.tvos.data.DiscoveryCategory) -> Unit)? = null,
     onOpenJourney: (Boolean) -> Unit = {},
@@ -803,8 +804,8 @@ internal fun HomeScreen(
     val hasShowcase = showcaseSlides.isNotEmpty()
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val showcaseEntry = remember { FocusRequester() }
-    LaunchedEffect(hasShowcase) {
-        if (!hasShowcase || remotePlaced) return@LaunchedEffect
+    LaunchedEffect(hasShowcase, foreground) {
+        if (!foreground || !hasShowcase || remotePlaced) return@LaunchedEffect
         androidx.compose.runtime.withFrameNanos { }
         if (runCatching { showcaseEntry.requestFocus() }.isSuccess) remotePlaced = true
     }
@@ -876,7 +877,7 @@ internal fun HomeScreen(
             HomeShowcase(
                 slides = showcaseSlides,
                 trailerServiceUrl = filmRoozPromoSource?.url.orEmpty(),
-                active = showcaseVisible && homeLifecycle == Lifecycle.State.RESUMED,
+                active = foreground && showcaseVisible && homeLifecycle == Lifecycle.State.RESUMED,
                 onDetails = { railPreview.dismiss(); openSpotlight(it) },
                 onPlayMovie = { previewBinding.onPlay(it) },
                 onPlayEpisode = { item, episode, season, edition ->

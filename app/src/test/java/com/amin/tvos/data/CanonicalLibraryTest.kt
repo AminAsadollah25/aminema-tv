@@ -12,6 +12,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CanonicalLibraryTest {
+    @Test
+    fun classicMyMovizEpisodesRemainSeriesAfterPlayback() {
+        for (page in listOf("tvshows/123/east-of-eden", "watch/123/1/2")) {
+            assertEquals(CatalogKind.SERIES, com.amin.tvos.data.model.catalogKindFromUrl("https://mymoviz.co/$page"))
+        }
+        assertEquals(null, com.amin.tvos.data.model.catalogKindFromUrl("https://mymoviz.co/watch/123"))
+    }
+
+    @Test
+    fun eastOfEdenCombinesFreshDubWithCachedPageWithoutMixingRemakes() {
+        val original = SearchResult("East of Eden", CatalogKind.SERIES,
+            "https://example.org/post/series/eden", "", "filmrooz", "2026", hasPersianSubtitle = true)
+        val cached = original.copy(serviceId = "mymoviz", contentUrl = "https://example.com/eden",
+            title = "East of Eden (دوبله فارسی)", year = "", hasPersianSubtitle = false)
+        val fresh = cached.copy(year = "۲۰۲۶", hasPersianDub = true)
+        val movie = original.copy(kind = CatalogKind.MOVIE, year = "1955", contentUrl = "https://example.org/movie")
+        val older = original.copy(year = "1981", contentUrl = "https://example.org/older")
+        for (hits in listOf(listOf(original, cached, fresh), listOf(fresh, original, cached))) {
+            val cards = CanonicalLibrary.fromSearchResults(hits + movie + older)
+            assertEquals(3, cards.size)
+            val card = cards.single { it.variants.size == 2 }
+            assertEquals("mymoviz", card.representative.serviceId)
+            assertTrue(card.representative.hasPersianDub && card.representative.hasPersianSubtitle)
+            assertEquals(listOf("mymoviz"), card.variants.filter { it.item.hasPersianDub }.map { it.providerId })
+        }
+    }
+
 
     @Test
     fun persianSpacingAndArabicLettersNormalizeToOneIdentity() {

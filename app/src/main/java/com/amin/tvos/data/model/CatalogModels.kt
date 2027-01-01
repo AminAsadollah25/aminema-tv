@@ -30,6 +30,7 @@ data class PersonRef(
  * `/post/series/` (FilmRooz) are the same path segments the adapters already match on.
  */
 fun catalogKindFromUrl(url: String): CatalogKind? = when {
+    MYMOVIZ_SERIES.matches(url.substringBefore('?').substringBefore('#')) -> CatalogKind.SERIES
     FARSILAND_MOVIE.containsMatchIn(url) -> CatalogKind.MOVIE
     FARSILAND_SERIES.containsMatchIn(url) -> CatalogKind.SERIES
     "/medias/movies/" in url -> CatalogKind.MOVIE
@@ -42,6 +43,7 @@ fun catalogKindFromUrl(url: String): CatalogKind? = when {
 }
 
 // Built once: this runs for every archive row on every start.
+private val MYMOVIZ_SERIES = Regex("""https://mymoviz\.co/(?:tvshows/\d+/[a-zA-Z0-9-]+|watch/\d+/[1-9]\d*/[1-9]\d*)/?""")
 private val FARSILAND_MOVIE = Regex("""https://(?:www\.)?farsiland\.com/movies/[^/?#]+""")
 private val FARSILAND_SERIES = Regex("""https://(?:www\.)?farsiland\.com/(?:tvshows|episodes)/[^/?#]+""")
 private val LOCALIZED_MOVIE = Regex("""/fa/movies/[^/?#]+""")

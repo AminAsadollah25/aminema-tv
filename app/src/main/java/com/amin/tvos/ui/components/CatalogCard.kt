@@ -159,7 +159,8 @@ fun LargeTitlePoster(
     val detail = authenticatedPosterModel(detailUrl, pageUrl, widthPx, heightPx)
     val context = LocalContext.current
     val cachedThumbnail = remember(thumbnailUrl) {
-        context.imageLoader.memoryCache?.get(MemoryCache.Key(posterKey(thumbnailUrl,360,540)))
+        context.imageLoader.memoryCache?.get(MemoryCache.Key(posterKey(thumbnailUrl,240,360)))?.bitmap?.asImageBitmap()
+            ?: context.imageLoader.memoryCache?.get(MemoryCache.Key(posterKey(thumbnailUrl,360,540)))
             ?.bitmap?.asImageBitmap()
     }
     Box(modifier) {
@@ -196,7 +197,7 @@ fun CatalogCard(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl,360,540)
+    val posterModel = authenticatedPosterModel(item.posterUrl, item.contentUrl, if (compact) 240 else 360, if (compact) 360 else 540)
     FocusableCard(
         modifier = modifier.width(180.dp),
         focusedScale = 1.06f,
@@ -276,7 +277,7 @@ fun CatalogCard(
             Text(
                 com.amin.tvos.ui.metadata.displayTitle(item.title,item.year),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    .let { if (compact) it.copy(fontSize = 13.sp, lineHeight = 17.sp) else it },
+                    .let { if (compact) it.copy(fontSize = 14.sp, lineHeight = 17.sp) else it },
                 maxLines = 1,
                 minLines = 1,
                 color = if (focused) Color.White else TextPrimary,

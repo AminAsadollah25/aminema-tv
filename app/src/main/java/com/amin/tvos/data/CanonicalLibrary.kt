@@ -72,13 +72,25 @@ object CanonicalLibrary {
         return canonicalize(balanced, metadataByUrl, providerNames, preferFilmRooz).take(limit)
     }
 
+    // Cached and fresh observations of a page carry complementary evidence.
+    internal fun combinePages(items: List<CatalogItem>): List<CatalogItem> {
+        val pages = linkedMapOf<Triple<String, CatalogKind, String>, CatalogItem>()
+        for (item in items) {
+            if (item.title.isBlank() || item.contentUrl.isBlank()) continue
+            val key = Triple(item.serviceId, item.kind, ContentMetadataPolicy.canonicalContentUrl(item.contentUrl))
+            val old = pages[key]
+            pages[key] = if (old == null) item else old.mergeDisplay(item)
+        }
+        return pages.values.toList()
+    }
+
     fun canonicalize(
         items: List<CatalogItem>,
         metadataByUrl: Map<String, TitleMetadata> = emptyMap(),
         providerNames: Map<String, String> = emptyMap(),
         preferFilmRooz: Boolean = false
     ): List<CanonicalMedia> {
-        val variants = items
+        val variants = combinePages(items)
             .filter { it.title.isNotBlank() && it.contentUrl.isNotBlank() }
             .map { raw ->
                 val urlKey = ContentMetadataPolicy.canonicalContentUrl(raw.contentUrl)
@@ -96,18 +108,33 @@ object CanonicalLibrary {
         val facts = IdentityHashMap<SourceVariant, MatchFacts>()
         variants.forEach { facts[it] = MatchFacts(it) }
         val groups = mutableListOf<MutableGroup>()
+        val index = HashMap<String, MutableList<Int>>()
         variants.forEach { candidate ->
             var bestGroup: MutableGroup? = null
             var bestConfidence = CanonicalMatchConfidence.INDEPENDENT
             // Preserve the first group on ties, as maxByOrNull did, without allocating
             // a temporary list and Pair for every candidate/group comparison.
-            groups.forEach { group ->
+            val f = facts.getValue(candidate)
+            val keys = buildList {
+                add("url:" + f.url)
+                if (f.imdb.isNotBlank()) add("id:" + f.imdb)
+                add("title:" + f.title)
+                if (f.core.isNotBlank()) add("title:" + f.core)
+                if (candidate.providerId == "parsiflix" || candidate.providerId == "farsiland") add("iran")
+            }
+            val candidates = sortedSetOf<Int>()
+            keys.forEach { key -> index[key]?.let { candidates.addAll(it) } }
+            var selectedIndex = groups.size
+            candidates.forEach { i ->
+                val group = groups[i]
                 val confidence = group.bestConfidence(candidate, facts)
                 if (confidence.rank > bestConfidence.rank) {
+                    selectedIndex = i
                     bestGroup = group
                     bestConfidence = confidence
                 }
             }
+            keys.forEach { index.getOrPut(it) { mutableListOf() }.add(selectedIndex) }
             val selected = bestGroup
             if (selected == null) {
                 groups += MutableGroup(mutableListOf(candidate))
@@ -187,10 +214,16 @@ object CanonicalLibrary {
         }
     }
 
+    private val editionSuffix = Regex("""[\s(\[–—|-]+(?:نسخه\s+)?(?:دوبله|زیرنویس)\s+فارسی[\s)\]]*$""")
+
     private class MatchFacts(variant: SourceVariant) {
         val imdb = variant.imdbId.lowercase(Locale.ROOT)
         val url = ContentMetadataPolicy.canonicalContentUrl(variant.item.contentUrl)
-        val title = CanonicalText.normalizeTitle(variant.item.title)
+        val title = CanonicalText.normalizeTitle(
+            if (yearKnown(variant)) variant.item.title.replace(editionSuffix, "") else variant.item.title
+        )
+        private fun yearKnown(v: SourceVariant) = v.item.year.isNotBlank() &&
+            (v.providerId == "mymoviz" || v.providerId == FILMROOZ_ID)
         val core = CanonicalText.subtitleCore(variant.item.title)
         val year = CanonicalText.normalizeYear(variant.item.year)
     }

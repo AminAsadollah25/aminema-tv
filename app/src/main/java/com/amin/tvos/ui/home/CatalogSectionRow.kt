@@ -172,19 +172,18 @@ internal fun CatalogSectionRow(
 }
 
 /** Two whole rows fit on one screen. */
-private val CARD_WIDTH = 98.dp
+private val CARD_WIDTH = 104.dp
 private val POSTER_HEIGHT = 144.dp
 private val CARD_HEIGHT = 190.dp
 
 @Composable
 private fun RowRefreshButton(refreshing: Boolean, onRefresh: () -> Unit) {
-    val turn = rememberInfiniteTransition(label = "row-refresh")
-    val angle = turn.animateFloat(
+    val angle = if (refreshing) rememberInfiniteTransition(label = "row-refresh").animateFloat(
         initialValue = 0f,
-        targetValue = if (refreshing) 360f else 0f,
+        targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
         label = "row-refresh-angle"
-    )
+    ) else null
     FocusableCard(
         modifier = Modifier.size(width = 48.dp, height = 42.dp),
         shape = AminShapes.Control,
@@ -199,7 +198,7 @@ private fun RowRefreshButton(refreshing: Boolean, onRefresh: () -> Unit) {
                     focused -> LocalContentColor.current
                     else -> TextSecondary
                 },
-                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle.value }
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = angle?.value ?: 0f }
             )
         }
     }
