@@ -124,7 +124,9 @@ internal fun ShelfCard(
                 )
             }
             Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp), Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                Text(title.title, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                val year = title.item?.year.orEmpty()
+                val label = if (year.isNotBlank() && !title.title.contains(year)) "${title.title} ($year)" else title.title
+                Text(label, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = Color.White, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content))
                 Text(
                     (if (entry.label.isBlank()) if (title.kind == CatalogKind.SERIES) "سریال" else "فیلم" else entry.label).persianDigits(),

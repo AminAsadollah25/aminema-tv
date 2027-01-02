@@ -56,6 +56,7 @@ class FarsiLandActivity:ComponentActivity() {
     private var custom:View?=null
     private var customCallback:WebChromeClient.CustomViewCallback?=null
     private var seed=""
+    private var matchedShortcut=false
     private var live=false
     private var resume=FarsiLandResume(0L)
     /** The title or episode page being played; blank once the viewer moves to another one on the site. */
@@ -140,7 +141,7 @@ class FarsiLandActivity:ComponentActivity() {
                     wrapperExpectedUntil=0L
                 } else { activeWrapperPath=null }
                 watchSourcePage(url)
-                asyncGuard.invalidate();recovering=false
+                asyncGuard.invalidate();recovering=false;noPictureSince=0L
                 document++;chosenDocument=-1;inFlight=false;playing=false;startup.reset();progress.reset()
                 if(FarsiLandPolicy.isEpisode(url) || (FarsiLandPolicy.isTitle(url) && url.contains("/movies/")))flowStartedAt=SystemClock.elapsedRealtime()
                 if(isPlayablePage(url))startedAt=SystemClock.elapsedRealtime()
@@ -157,15 +158,22 @@ class FarsiLandActivity:ComponentActivity() {
                 if(!stopped && !live && allowedNavigation(url))view.evaluateJavascript(FarsiLandScripts.adRequestFilter,null)
             }
             override fun onReceivedError(view:WebView,request:WebResourceRequest,e:WebResourceError){
-                if(request.isForMainFrame)fail("اتصال به سایت برقرار نشد؛ اینترنت و DNS دستگاه را بررسی کن.")
+                if(!request.isForMainFrame || stopped)return
+                if(e.errorCode==ERROR_FAILED_SSL_HANDSHAKE){
+                    fail("اتصال امن برقرار نشد؛ تاریخ و ساعت دستگاه را بررسی کن.")
+                }else if(!retryOriginal())fail("اتصال به سایت برقرار نشد؛ اینترنت و DNS دستگاه را بررسی کن.")
             }
             override fun onReceivedSslError(view:WebView,h:SslErrorHandler,e:SslError){
                 // Always reject invalid TLS. A failed third-party resource must not
                 // tear down an otherwise working player. Main-frame errors also
                 // reach onReceivedError if the navigation has not committed yet.
-                val mainPage = e.url == view.url
                 h.cancel()
-                if (mainPage) fail("گواهی اتصال امن سایت معتبر نیست.")
+                if(stopped)return
+                val transition=preparing && !startup.confirmed && !live && FarsiLandPolicy.isPlaybackTransition(e.url.orEmpty())
+                if(e.url!=view.url && !transition)return
+                val badDate=e.hasError(SslError.SSL_NOTYETVALID) || e.hasError(SslError.SSL_EXPIRED) || e.hasError(SslError.SSL_DATE_INVALID)
+                fail(if(badDate)"تاریخ گواهی سایت معتبر نیست؛ تاریخ و ساعت دستگاه را بررسی کن."
+                     else "گواهی اتصال امن سایت معتبر نیست.")
             }
         }
         web.webChromeClient=object:WebChromeClient(){
@@ -232,18 +240,26 @@ class FarsiLandActivity:ComponentActivity() {
                 com.amin.tvos.data.model.ResumeStrategy.OPEN_PLAYBACK_PAGE)
         }
     }
-    private fun begin(url:String){
+    private fun retryOriginal():Boolean {
+        if(!matchedShortcut || stopped || live || startup.confirmed || playing || seed!=recordPage ||
+            SystemClock.elapsedRealtime()-flowStartedAt>=90_000L)return false
+        begin(seed,originalOnly=true)
+        return true
+    }
+    private fun begin(url:String,originalOnly:Boolean=false){
+        matchedShortcut=false
         playerPath="";resume.restart()
         wrapperExpectedUntil=0L;activeWrapperPath=null
         resolutionJob?.cancel();val epoch=++resolutionEpoch;resolving=false
         asyncGuard.invalidate()
         startup.reset()
         progress.reset();stallRetryUsed=false;seekRetryUsed=false
-        stopped=false;playing=false;preparing=isPlayablePage(url);inFlight=false;chosenDocument=-1;startedAt=SystemClock.elapsedRealtime();flowStartedAt=startedAt;ticks=0
+        stopped=false;playing=false;preparing=isPlayablePage(url);inFlight=false;chosenDocument=-1;startedAt=SystemClock.elapsedRealtime();ticks=0
+        if(!originalOnly)flowStartedAt=startedAt
         triedQualities.clear();recovering=false;triedPlayers.clear();noPictureSince=0L
         error.visibility=View.GONE;handler.removeCallbacks(tick)
         if(preparing && !live) showPlaybackLoading()
-        if(!live && FarsiPlexPublicPages.isSource(url)){
+        if(!originalOnly && !live && FarsiPlexPublicPages.isSource(url)){
             resolving=true;showPlaybackLoading()
             resolutionJob=lifecycleScope.launch {
                 val canonical=withContext(Dispatchers.IO){FarsiPlexPublicPages.resolve(url)}
@@ -251,6 +267,7 @@ class FarsiLandActivity:ComponentActivity() {
                 resolving=false
                 if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","public-page-match=${canonical!=null}")
                 startedAt=SystemClock.elapsedRealtime();flowStartedAt=startedAt
+                matchedShortcut=canonical!=null
                 web.loadUrl(canonical?:url);handler.post(tick)
             }
         }else{web.loadUrl(url);handler.post(tick)}
@@ -275,7 +292,7 @@ class FarsiLandActivity:ComponentActivity() {
             if(com.amin.tvos.BuildConfig.DEBUG && ticks++%8==0)android.util.Log.d("AminFarsiLand","phase=$phase ready=${data?.optInt("ready",-1)} paused=${data?.optBoolean("paused")} time=${data?.optInt("time",-1)} playError=${data?.optString("playError")}")
             when(phase){
                 "playing", "paused" -> {
-                    playing=true;error.visibility=View.GONE
+                    playing=true;noPictureSince=0L;error.visibility=View.GONE
                     val stable = startup.observe(phase,data?.optDouble("time",0.0)?:0.0,SystemClock.elapsedRealtime(),data?.optBoolean("userPaused")==true)
                     if(!live && recordPage.isNotBlank()){
                         resume.observe(data?.optDouble("time",-1.0)?:-1.0,data?.optDouble("duration",0.0)?:0.0,SystemClock.elapsedRealtime())
@@ -326,17 +343,20 @@ class FarsiLandActivity:ComponentActivity() {
     private fun lowerStartupQuality(data:JSONObject?):Boolean {
         val now=SystemClock.elapsedRealtime()
         val current=data?.optString("quality").orEmpty()
-        val noPicture=data!=null && !data.optBoolean("paused",true) && data.optInt("ready",-1)==1 && data.optDouble("buffered",0.0)>=1.0
+        val noPicture=data!=null && !data.optBoolean("paused",true) && !data.optBoolean("seeking") &&
+            data.optDouble("time",-1.0)==0.0 && (data.optInt("ready",-1)>=2 ||
+                (data.optInt("ready",-1)==1 && data.optDouble("buffered",0.0)>=1.0))
         if(!noPicture || current.isBlank()){noPictureSince=0L;return false}
         if(noPictureSince==0L)noPictureSince=now
         if(now-noPictureSince < if(current in undecodable)1_500L else 10_000L)return false
         val array=data?.optJSONArray("qualities")
         val labels=(0 until (array?.length()?:0)).map{array!!.optString(it)}
         val lower=FarsiLandPolicy.lowerQuality(current,labels,triedQualities)?:return false
-        undecodable.add(current);triedQualities.add(current);triedQualities.add(lower)
+        if(data.optInt("ready")==1)undecodable.add(current)
+        triedQualities.add(current);triedQualities.add(lower)
         noPictureSince=0L;startedAt=now;startup.reset();progress.reset()
         if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","startup-lower-quality=$lower")
-        web.evaluateJavascript(FarsiLandScripts.selectStalledQuality(lower),null)
+        web.evaluateJavascript(FarsiLandScripts.selectStartupQuality(lower),null)
         return true
     }
     /** One short backwards seek, then at most one official quality switch per attempt. */
@@ -388,7 +408,7 @@ class FarsiLandActivity:ComponentActivity() {
     }
     private fun recoverOrFail(message:String){
         if(recovering)return
-        if(live || startup.confirmed || triedQualities.size>=3 || SystemClock.elapsedRealtime()-flowStartedAt>=120_000){fail(message);return}
+        if(live || startup.confirmed || SystemClock.elapsedRealtime()-flowStartedAt>=120_000){fail(message);return}
         recovering=true
         inFlight=false
         val request=asyncGuard.beginRecovery()
@@ -420,7 +440,7 @@ class FarsiLandActivity:ComponentActivity() {
             val labels=(0 until (array?.length()?:0)).map {array!!.optString(it)}
             val available=labels.indices.filter {labels[it] !in triedQualities}
             val choice=FarsiLandPolicy.qualityIndex(available.map {labels[it]})
-            if(choice==null){fail(message);return@evaluateJavascript}
+            if(choice==null){if(!retryOriginal())fail(message);return@evaluateJavascript}
             val index=available[choice];triedQualities.add(labels[index]);startedAt=SystemClock.elapsedRealtime()
             if(com.amin.tvos.BuildConfig.DEBUG)android.util.Log.d("AminFarsiLand","fallback-quality=${labels[index]}")
             web.evaluateJavascript("(function(){var a=$nodes;if(a[$index])a[$index].click();})()",null)

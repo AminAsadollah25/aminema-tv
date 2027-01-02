@@ -73,6 +73,25 @@ object FarsiLandScripts {
           v.currentTime=Math.max(0,Math.floor(v.currentTime)-3);return true;
         })();
     """.trimIndent()
+    // On /play-online-video/ both JW and Plyr may use a separate visible
+    // quality strip. The active button is the one marked "nonex".
+    val startupStrip = """Array.from(document.querySelectorAll('a')).filter(function(a){
+        var p=a.querySelector('p');return p && /^(480|720|1080)$/.test(p.textContent.trim()) &&
+          a.getClientRects().length>0 && getComputedStyle(a).visibility!=='hidden';
+    })"""
+    fun selectStartupQuality(label:String):String {
+        require(label in setOf("480","720","1080"))
+        return """(function(){
+          if(!/^(www\.)?farsiplex\.com$/.test(location.hostname)||!/^\/play-[a-z-]+\/?$/.test(location.pathname)||
+            window.__aminUserPaused||(window.__aminImaFilter&&window.__aminImaFilter.suspended)||
+            /Unlock more content|Take action to continue accessing/i.test(document.body?document.body.innerText:''))return;
+          var v=window.__aminVideo;if(!v||v.paused||v.seeking||v.currentTime>0)return;
+          var a=document.querySelector('.plyr button[data-plyr="quality"][aria-checked="true"]')
+            ? Array.from(document.querySelectorAll('.plyr button[data-plyr="quality"]')).find(function(e){return e.value==='$label'&&e.getAttribute('aria-checked')!=='true';})
+            : $startupStrip.find(function(e){return e.querySelector('p').textContent.trim()==='$label'&&!e.classList.contains('nonex');});
+          if(a)a.click();
+        })()"""
+    }
     val playback = """
         (function(){
           function visible(e){return e && e.getClientRects().length>0 && getComputedStyle(e).visibility!=='hidden';}
@@ -127,10 +146,14 @@ object FarsiLandScripts {
             var play=document.querySelector('.jw-icon-playback,.plyr__control[data-plyr="play"],button[aria-label="Play"]');
             if(!userPaused && !window.__aminEverPlayed && v.paused && visible(play) && !window.__aminPlayClicked){window.__aminPlayClicked=true;play.click();}
             if(/This video file cannot be played|Error Code:/i.test(text))return JSON.stringify({state:'player-error'});
-            return JSON.stringify({state:'buffering',ready:v.readyState,paused:v.paused,time:Math.floor(v.currentTime),playError:window.__aminPlayError||'',
+            var selectedQuality=document.querySelector('.plyr button[data-plyr="quality"][aria-checked="true"]');
+            var strip=!selectedQuality && /^(www\.)?farsiplex\.com$/.test(location.hostname) &&
+              /^\/play-[a-z-]+\/?$/.test(location.pathname)?$startupStrip:[];
+            var active=strip.find(function(a){return a.classList.contains('nonex');});
+            return JSON.stringify({state:'buffering',ready:v.readyState,paused:v.paused,seeking:v.seeking,time:v.currentTime,playError:window.__aminPlayError||'',
               buffered:v.buffered.length?v.buffered.end(v.buffered.length-1)-v.currentTime:0,
-              quality:(function(b){return b?b.value:'';})(document.querySelector('.plyr button[data-plyr="quality"][aria-checked="true"]')),
-              qualities:Array.from(document.querySelectorAll('.plyr button[data-plyr="quality"]')).map(function(b){return b.value;}).filter(function(x){return /^(480|720|1080)$/.test(x);})});
+              quality:selectedQuality?selectedQuality.value:(active?active.querySelector('p').textContent.trim():''),
+              qualities:active?strip.map(function(a){return a.querySelector('p').textContent.trim();}):Array.from(document.querySelectorAll('.plyr button[data-plyr="quality"]')).map(function(b){return b.value;}).filter(function(x){return /^(480|720|1080)$/.test(x);})});
           }
           // Player 1 (an embedded frame) and Player 3 (Video.js) have no element this app can
           // drive. Say so at once, so the site's own "Player 2" button is used without a wait.

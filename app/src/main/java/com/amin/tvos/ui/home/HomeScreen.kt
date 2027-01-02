@@ -603,8 +603,15 @@ internal fun HomeScreen(
                 posterUrl = entry.title.posterUrl, serviceId = entry.title.serviceId))
         })
     }
-    fun shelfPoster(entry: ShelfEntry): String =
-        catalogByUrl[entry.title.url]?.posterUrl.orEmpty().ifBlank { entry.title.posterUrl }
+    fun shelfPoster(entry: ShelfEntry): String {
+        val key = ContentMetadataPolicy.canonicalContentUrl(entry.title.url)
+        val meta = titleMetadata[key]
+        return catalogByUrl[key]?.posterUrl.orEmpty()
+            .ifBlank { entry.title.posterUrl }
+            .ifBlank { meta?.posterUrl.orEmpty() }
+            .ifBlank { meta?.detailPosterUrl.orEmpty() }
+            .ifBlank { canonicalMediaByUrl[key]?.representative?.posterUrl.orEmpty() }
+    }
 
     // Recomputed every minute so the greeting keeps up with the clock on a TV that is
     // left running, and again whenever the underlying data changes.

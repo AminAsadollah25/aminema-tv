@@ -1232,6 +1232,12 @@ open class BrowserActivity : ComponentActivity() {
               if (window.__aminPlaybackInstalled) return;
               window.__aminPlaybackInstalled = true;
               window.__aminLastPlaybackReport = 0;
+              // Only suppress the player surface outline, never the controls.
+              if (location.origin === 'https://app.parsiflix.com') {
+                var playerStyle = document.createElement('style');
+                playerStyle.textContent = 'div[class*="_playerWrapper_"][tabindex]:focus { outline:none!important; }';
+                document.head.appendChild(playerStyle);
+              }
 
               // The already-verified ParsiFlix episode rows supply semantic numbers.
               // Observe ordinary user clicks; never read their playback href/src.

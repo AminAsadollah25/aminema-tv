@@ -91,7 +91,8 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) {
                             withFrameNanos { }
                             StartupDiagnostics.mark("compose.first.frame")
-                            delay(4_000L)
+                            // Keep disk housekeeping out of the cold Home preparation window.
+                            delay(15_000L)
                             app.maintainDisposableCaches()
                         }
                         val catalogSnapshot by homeViewModel.fullCatalogSections.collectAsStateWithLifecycle()

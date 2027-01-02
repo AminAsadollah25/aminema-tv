@@ -5,6 +5,16 @@ import org.junit.Test
 import com.amin.tvos.data.RetiredParsiFlix
 
 class FarsiLandPolicyTest {
+    @Test fun onlyProviderPagesCanReportAnIntermediateCertificateFailure(){
+        listOf("https://farsiland.buzz/redirect.php","https://farsiplex.com/play/",
+            "https://farsiplex.com/play-online-video/","https://farsiland.com/episodes/test/").forEach {
+            assertTrue(it,FarsiLandPolicy.isPlaybackTransition(it))
+        }
+        listOf("https://farsiland.buzz.evil.test/redirect.php","http://farsiplex.com/play/",
+            "https://farsiplex.com/banner.jpg","https://farsiland.com/play/","").forEach {
+            assertFalse(it,FarsiLandPolicy.isPlaybackTransition(it))
+        }
+    }
     @Test fun currentPlayerAndDetailRoutesParticipateInPlaybackTimeouts(){
         listOf("https://farsiplex.com/play-elite-player/","https://farsiplex.com/movie/a/",
             "https://farsiplex.com/episode/a/","https://farsiland.com/episodes/a/").forEach {

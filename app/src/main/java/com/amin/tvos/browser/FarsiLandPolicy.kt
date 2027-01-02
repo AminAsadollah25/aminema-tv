@@ -43,6 +43,17 @@ object FarsiLandPolicy {
             path.trimEnd('/') in setOf("/season","/smart-play") ||
             (URI(url).host.lowercase() in setOf("farsiplex.com","www.farsiplex.com") && path.startsWith("/play-"))
     }.getOrDefault(false)
+    // A form can fail before WebView commits its next URL. Ignore unrelated
+    // resource certificates: only known page transitions can stop startup.
+    fun isPlaybackTransition(url:String):Boolean {
+        if(!allowedPage(url))return false
+        val uri=URI(url)
+        return isPlayablePage(url) || when(uri.host.lowercase().removePrefix("www.")){
+            "farsiland.buzz" -> uri.path=="/redirect.php"
+            "farsiplex.com" -> uri.path.trimEnd('/')=="/play"
+            else -> false
+        }
+    }
     fun qualityIndex(labels:List<String>, live:Boolean=false):Int? {
         val clean=labels.map { it.trim().lowercase().replace(Regex("\\s+")," ") }
         val preferred=if(live)listOf("hd","1080","1080p","720","720p","480","480p")

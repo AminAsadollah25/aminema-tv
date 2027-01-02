@@ -2,13 +2,17 @@
 // Run: node app/src/test/js/farsiland-playback.cjs
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),path=require('path');
 const source=fs.readFileSync(path.resolve(__dirname,'../../main/java/com/amin/tvos/browser/FarsiLandScripts.kt'),'utf8');
-const script=source.split('val playback = """')[1].split('""".trimIndent()')[0];
+const fragment=(name,text=source)=>text.split('val '+name+' = """')[1].split('"""')[0];
+const frame=fs.readFileSync(path.resolve(__dirname,'../../main/java/com/amin/tvos/browser/PlaybackFrameSignal.kt'),'utf8');
+const script=fragment('playback').replace('${PlaybackFrameSignal.script}',()=>fragment('script',frame))
+  .replace(/\$(adRequestFilter|alternatePlayerNodes|entryQualityNodes|startupStrip)\b/g,(_,key)=>fragment(key));
 let calls=0,clicks=0,mounted=0,theater=false;
 const body={innerText:'',appendChild:e=>{e.parentElement=body}};
 const box={parentElement:body,classList:{contains:()=>theater,add(){mounted++;theater=true;}}};
 const video={readyState:0,currentTime:0,paused:true,error:null,closest:()=>box,play(){calls++;this.paused=false;return Promise.resolve();}};
 const playButton={getClientRects:()=>[{}],click(){clicks++;video.paused=!video.paused;}};
-const document={body,querySelector:s=>s.includes('video')?video:playButton,getElementById:()=>({})};
+video.buffered={length:0};
+const document={body,querySelectorAll:()=>[],querySelector:s=>s.includes('video')?video:s.includes('playback')?playButton:null,getElementById:()=>({})};
 const context=vm.createContext({window:{},document,getComputedStyle:()=>({visibility:'visible'}),location:{hostname:'farsiplex.com',pathname:'/smart-play',search:''},JSON,Array});
 const inspect=()=>JSON.parse(vm.runInContext(script,context));
 assert.equal(inspect().state,'buffering');assert.equal(calls,1);
@@ -34,4 +38,28 @@ const controls=[control('Player 2'),control('Player 3'),control('Player 1',true)
 const recovered=vm.runInNewContext(playerNodes,{document:{querySelectorAll:()=>controls},getComputedStyle:e=>({visibility:e.hidden?'hidden':'visible'})});
 assert.deepEqual(Array.from(recovered,a=>a.textContent),['Player 1','Player 2']);
 assert.equal(recovered[0].classList.contains('nonex'),true,'active engine must be reported so recovery never retries it');
+// The provider also renders plain quality anchors outside the Plyr menu.
+const strip=[control('Player 2'),control('1080',true),control('2160'),control('720',false,false),control('720'),control('480')];
+let selection=[];
+strip.forEach((a,i)=>a.click=()=>selection.push(i));
+context.location.pathname='/play-online-video/';
+document.querySelectorAll=s=>s==='a'?strip:[];
+document.querySelector=s=>s.includes('video')?video:null;
+video.paused=false; video.readyState=4; video.currentTime=0;
+context.window.__aminEverPlayed=false;
+const stalled=inspect();
+assert.equal(stalled.state,'buffering');
+assert.equal(stalled.quality,'1080');
+assert.deepEqual(stalled.qualities,['1080','720','480']);
+const command=source.split('fun selectStartupQuality(')[1].split('"""')[1]
+  .replace('$startupStrip',()=>fragment('startupStrip')).replaceAll('$label','720');
+const switchQuality=()=>vm.runInContext(command,context);
+switchQuality(); assert.deepEqual(selection,[4]);
+video.paused=true; switchQuality(); video.paused=false;
+video.seeking=true; switchQuality(); video.seeking=false;
+video.currentTime=0.1; switchQuality(); video.currentTime=0;
+context.window.__aminUserPaused=true; switchQuality(); context.window.__aminUserPaused=false;
+body.innerText='Unlock more content'; switchQuality(); body.innerText='';
+context.location.hostname='outside.test'; switchQuality();
+assert.deepEqual(selection,[4],'no switch after startup, on pause/seek, gate or unrelated pages');
 console.log('PASS: initial attempt, metadata retry, manual pause, gate preservation, one theater mutation, replacement player, unrelated video, verified visible player controls');

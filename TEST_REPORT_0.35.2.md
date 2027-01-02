@@ -1,0 +1,14 @@
+# Aminema 0.35.2 (93) — playback QA
+
+- In-place install of the final distribution build confirmed 0.35.2/code 93; Home and history loaded; no app fatal exception in crash buffer. Reopened Shokoofehaye Gilas 1 in the ParsiFlix player without the yellow border.
+
+- Base 6ee9710. Android TV emulator Television_1080p only. In-place updates; no profile resets. Test APK with browser observation separate from non-debuggable distribution build. No audio capture, physical box or full-episode test.
+- Android emulator had stale date (29 December), preceding validity of certificates on two transfer hosts. After clock synchronization Dorehami 1 on FarsiLand reached FarsiPlex at 1280 width (21→32 s). No certificate exceptions. New date guidance and automatic shortcut failure retry not separately fault-injected.
+- ParsiFlix: on the old player a focused wrapper had 1px auto rgb(229,151,0). Earlier QA included Yal, Aghaye Ghazi and Ostokhan Sooz. Shokoofehaye Gilas 1 in 0.35.2: restart and resume captured, playback at 28→31 s on final QA; explicitly focused wrapper computed outline style none. No outline override on controls.
+- FarsiLand: Shokoofehaye Gilas 1 via the matched public page: Player 2, width 1920, OK pause at 23.6 s, resume 31→51 s. Final QA matched it again, auto-switched to Player 2 and resumed 36→44 s. Opening the original public episode separately in the QA player exercised the quality intermediary and reached Player 2 at 1080. History can still show separate provider entries.
+- Other public pages exercised directly inside the same QA player, not separate title-card flows: Viran 1 → Player 2 at 1080, Man Mitarsam → Player 1 at 1080. These samples do not establish that all titles share a host or that Player 3 works.
+- Zarrafeh 2: 1080 stopped at 0 despite readyState 4. Player 1 also stalled; manual 720 recovered. After fix, reproduced same zero stall on Player 2. Automatic 720 switch logged at 08:24:54; advancing video 2→14.7→22.6 s and 569 frames. No manual assistance in the retest.
+- Final QA: switched Ostokhan Sooz 1 from ParsiFlix to FarsiLand in Spotlight; Player 2 advanced 11.7→20.6 s at width 1920. Nocturne 1 on FilmRooz 22.7→25 s and MyMoviz 20.9→31 s, both width 1920. MyMoviz showed its own dub/quality notice; OK resumed playback after pause at 11.4 s. No change to its confirmation behavior.
+- Early comparison on the prior QA build: Nocturne 1 MyMoviz 1→5 s, FilmRooz 0→10 s, both 1920.
+- 324 unit tests, no failures or skips; lint 0 errors, 174 warnings (including outdated library checks). QA and debug assembly passed. Two stale Node fixtures failed before updates (Kotlin interpolation and catalogue signature); playback, catalogue and episode suites now pass.
+- Distribution APK: com.amin.tvos.debug, 15095605 bytes. SHA-256 0a0eaa6271887902dae0303ca4ecf071695554de371d71021586e303fdc7a2a4. Signing certificate SHA-256 ba6ac8c4c2e1828462e7a6b122ad60856a054a18389af36bc001a1ee38ba13d3.
